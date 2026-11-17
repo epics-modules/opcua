@@ -108,7 +108,7 @@ DataElementUaSdkLeaf::setIncomingData (const UaVariant &value,
     if ((pconnector->state() == ConnectionStatus::initialRead
          && (reason == ProcessReason::readComplete || reason == ProcessReason::readFailure))
         || (pconnector->state() == ConnectionStatus::up)) {
-        Guard(pconnector->lock);
+        Guard G(pconnector->lock);
         bool wasFirst = false;
         // Make a copy of the value for this element and put it on the queue
         UpdateUaSdk *u(new UpdateUaSdk(getIncomingTimeStamp(), reason, value, getIncomingReadStatus()));
@@ -125,7 +125,7 @@ DataElementUaSdkLeaf::setIncomingData (const UaVariant &value,
 void
 DataElementUaSdkLeaf::setIncomingEvent (ProcessReason reason)
 {
-    Guard(pconnector->lock);
+    Guard G(pconnector->lock);
     bool wasFirst = false;
     UpdateUaSdk *u(new UpdateUaSdk(getIncomingTimeStamp(), reason));
     incomingQueue.pushUpdate(std::shared_ptr<UpdateUaSdk>(u), &wasFirst);
@@ -140,7 +140,7 @@ DataElementUaSdkLeaf::setIncomingEvent (ProcessReason reason)
 void
 DataElementUaSdkLeaf::setState(const ConnectionStatus state)
 {
-    Guard(pconnector->lock);
+    Guard G(pconnector->lock);
     pconnector->setState(state);
 }
 
