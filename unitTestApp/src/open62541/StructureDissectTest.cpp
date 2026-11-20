@@ -33,6 +33,7 @@ TEST(StructureDissectTest, UpdateOnChange)
 #else
 
 #include "NestedStructureFixture.h"
+#include "SubscriptionOpen62541.h"
 
 namespace {
 
@@ -65,6 +66,41 @@ TEST_F(StructureDissectTest, ReadNestedStructure)
         waitForCallbacks();
         EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after update " << i;
     }
+}
+
+// The client library calls dataChange() once per item: the item callbacks between two
+// iterations of the session's worker thread are recorded as one callback
+TEST_F(StructureDissectTest, DataChangeCallbackStatistics)
+{
+    build("dissectStats");
+    // Subscription without a server: data changes are pushed directly into the callback
+    // (intentionally not deleted, as the tree, item and session)
+    SubscriptionOpen62541 *sub
+        = new SubscriptionOpen62541("dissectStatsSub", *SessionOpen62541::find("dissectStats"), 100.0);
+
+    auto shown = [&]() {
+        testing::internal::CaptureStdout();
+        sub->show(0);
+        return testing::internal::GetCapturedStdout();
+    };
+
+    // Two item callbacks in one iteration (as for a publish response with two items)
+    for (int i = 0; i < 2; i++) {
+        UA_DataValue dv;
+        decode(dv);
+        sub->dataChange(0, *item, &dv);
+        UA_DataValue_clear(&dv);
+        waitForCallbacks();
+        ASSERT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after callback " << i;
+    }
+    std::string out = shown();
+    EXPECT_NE(std::string::npos, out.find(" callbacks=0 notifications=0 ")) << "recorded before the iteration ended: "
+                                                                            << out;
+    sub->recordDataChangeStats();
+    sub->recordDataChangeStats(); // no item callbacks: nothing recorded
+    out = shown();
+    EXPECT_NE(std::string::npos, out.find(" callbacks=1 notifications=2 avgMs=")) << out;
+    EXPECT_NE(std::string::npos, out.find(" slowestItemMs=")) << out;
 }
 
 TEST_F(StructureDissectTest, UpdateOnChange)

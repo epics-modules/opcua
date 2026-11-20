@@ -18,10 +18,12 @@
 #include "devOpcua.h"
 
 #include <errlog.h>
+#include <epicsTime.h>
 
 #include <open62541/client_subscriptions.h>
 
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <map>
 #include <algorithm>
@@ -63,6 +65,8 @@ void SubscriptionOpen62541::setOption(const std::string &name, const std::string
     if (name == "debug") {
         unsigned long ul = std::strtoul(value.c_str(), nullptr, 0);
         debug = ul;
+    } else if (name == "resetstats") {
+        stats.reset();
     } else if (name == "priority") {
         unsigned long ul = std::strtoul(value.c_str(), nullptr, 0);
         if (ul > 255ul)
@@ -112,8 +116,9 @@ SubscriptionOpen62541::show (int level) const
               << (subscriptionSettings.subscriptionId ? (requestedSettings.publishingEnabled ? "y" : "n") : "?")
               << "(" << (enable ? "Y" : "N") << ")"
               << " debug=" << debug
-              << " items=" << items.size()
-              << std::endl;
+              << " items=" << items.size();
+    stats.show(std::cout);
+    std::cout << std::endl;
 
     if (level >= 1) {
         for (auto &it : items) {
@@ -296,7 +301,36 @@ SubscriptionOpen62541::dataChange (UA_UInt32 monitorId, ItemOpen62541 &item, UA_
             std::cout << "/" << item.linkinfo.identifierString;
         std::cout << " = " << value->value << std::endl;
     }
+    const epicsUInt64 start = DataChangeStats::now();
+
     item.setIncomingData(*value, ProcessReason::incomingData);
+
+    // The client library calls this once per item: sum up (see recordDataChangeStats())
+    const epicsUInt64 durationNs = DataChangeStats::elapsed(start, DataChangeStats::now());
+    batchNotifications++;
+    batchNs += durationNs;
+    if (durationNs > batchMaxItemNs) {
+        batchMaxItemNs = durationNs;
+        batchMaxItem = &item;
+    }
+}
+
+void
+SubscriptionOpen62541::recordDataChangeStats ()
+{
+    if (!batchNotifications)
+        return;
+    ItemOpen62541 *maxItem = batchMaxItem;
+    stats.record(batchNs, batchNotifications, subscriptionSettings.revisedPublishingInterval, batchMaxItemNs,
+                 [maxItem]() {
+                     std::ostringstream os;
+                     os << maxItem->getNodeId();
+                     return os.str();
+                 });
+    batchNotifications = 0;
+    batchNs = 0;
+    batchMaxItemNs = 0;
+    batchMaxItem = nullptr;
 }
 
 } // namespace DevOpcua

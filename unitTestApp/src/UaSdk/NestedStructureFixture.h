@@ -332,7 +332,7 @@ protected:
         callbacksRunning = true;
         fence.reset(new CallbackFence);
 
-        SessionUaSdk *session = new SessionUaSdk(sessionName, "opc.tcp://localhost:4840");
+        session = new SessionUaSdk(sessionName, "opc.tcp://localhost:4840");
         stub = new StubUaSession;
         for (const auto &def : defs)
             stub->addDefinition(def);
@@ -452,6 +452,7 @@ protected:
     enum class UpdateOption { notSet, always, change };
     UpdateOption itemUpdate = UpdateOption::always; /**< item option update (notSet: default from linkInfo) */
     OpcUa_DataValue dv;
+    SessionUaSdk *session = nullptr;
     StubUaSession *stub = nullptr;
     ItemUaSdk *item = nullptr;
     std::vector<std::unique_ptr<dbCommon, decltype(&std::free)>> records;

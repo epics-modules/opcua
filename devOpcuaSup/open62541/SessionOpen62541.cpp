@@ -1944,6 +1944,8 @@ SessionOpen62541::run ()
             return;
         }
         status = UA_Client_run_iterate(client, 1);
+        for (auto &it : subscriptions)
+            it.second->recordDataChangeStats();
         if (needsInit) {
             needsInit = false;
             initializeSession();

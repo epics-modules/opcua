@@ -29,6 +29,7 @@
 #include <errlog.h>
 #include <epicsThread.h>
 #include <epicsEvent.h>
+#include <epicsTime.h>
 
 #define epicsExportSharedSymbols
 #include "DataElementUaSdk.h"
@@ -69,6 +70,8 @@ void SubscriptionUaSdk::setOption(const std::string &name, const std::string &va
     if (name == "debug") {
         unsigned long ul = std::strtoul(value.c_str(), nullptr, 0);
         debug = ul;
+    } else if (name == "resetstats") {
+        stats.reset();
     } else if (name == "priority") {
         unsigned long ul = std::strtoul(value.c_str(), nullptr, 0);
         if (ul > 255ul)
@@ -126,8 +129,9 @@ SubscriptionUaSdk::show (int level) const
               << " enable=" << (puasubscription ? (puasubscription->publishingEnabled() ? "y" : "n") : "?")
               << "(" << (enable ? "Y" : "N") << ")"
               << " debug=" << debug
-              << " items=" << items.size()
-              << std::endl;
+              << " items=" << items.size();
+    stats.show(std::cout);
+    std::cout << std::endl;
 
     if (level >= 1) {
         for (auto &it : items) {
@@ -310,6 +314,10 @@ SubscriptionUaSdk::dataChange (OpcUa_UInt32 clientSubscriptionHandle,
                                const UaDiagnosticInfos&   diagnosticInfos)
 {
     OpcUa_UInt32 i;
+    const epicsUInt64 start = DataChangeStats::now();
+    epicsUInt64 itemStart = start;
+    epicsUInt64 maxItemNs = 0;
+    ItemUaSdk *maxItem = nullptr;
 
     if (debug)
         std::cout << "Subscription " << name.c_str()
@@ -331,7 +339,22 @@ SubscriptionUaSdk::dataChange (OpcUa_UInt32 clientSubscriptionHandle,
             std::cout << ")" << std::endl;
         }
         item->setIncomingData(dataNotifications[i].Value, ProcessReason::incomingData);
+
+        const epicsUInt64 itemEnd = DataChangeStats::now();
+        const epicsUInt64 itemNs = DataChangeStats::elapsed(itemStart, itemEnd);
+        if (itemNs > maxItemNs) {
+            maxItemNs = itemNs;
+            maxItem = item;
+        }
+        itemStart = itemEnd;
     }
+
+    // publishingInterval has been revised by createSubscription()
+    stats.record(DataChangeStats::elapsed(start, DataChangeStats::now()),
+                 dataNotifications.length(),
+                 subscriptionSettings.publishingInterval,
+                 maxItemNs,
+                 [maxItem]() { return std::string(maxItem->getNodeId().toXmlString().toUtf8()); });
 }
 
 void
