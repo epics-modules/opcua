@@ -13,6 +13,7 @@
 #ifndef DEVOPCUA_SUBSCRIPTIONOPEN62541_H
 #define DEVOPCUA_SUBSCRIPTIONOPEN62541_H
 
+#include "DataChangeStats.h"
 #include "OpcuaRegistry.h"
 #include "Subscription.h"
 
@@ -180,6 +181,20 @@ public:
             UA_DataValue    *value
             );
 
+    /**
+     * @brief Record the data change callbacks since the last call in the statistics.
+     *
+     * The client library calls dataChange() once per item. To get statistics that compare
+     * with the UA SDK (one callback per publish response), the item callbacks are summed up
+     * and recorded as one callback by the session's worker thread after each
+     * UA_Client_run_iterate(), which processes the publish responses.
+     * The client library does not tell where a publish response ends: publish responses
+     * processed in the same iteration (or by other threads during synchronous service calls)
+     * are recorded as one callback with the sum of their durations.
+     * Must be called with the session's client lock held (like dataChange()).
+     */
+    void recordDataChangeStats();
+
 private:
     static Registry<SubscriptionOpen62541> subscriptions; /**< subscription management */
     SessionOpen62541 &session;                            /**< reference to session */
@@ -187,6 +202,12 @@ private:
     UA_CreateSubscriptionResponse subscriptionSettings;   /**< subscription specific settings */
     UA_CreateSubscriptionRequest requestedSettings;       /**< requested subscription specific settings */
     bool enable;                                          /**< subscription enable flag */
+    DataChangeStats stats;                                /**< data change callback timing */
+    // Item callbacks since the last recordDataChangeStats() (client lock)
+    epicsUInt64 batchNotifications = 0;                   /**< number of item callbacks */
+    epicsUInt64 batchNs = 0;                              /**< sum of their durations [ns] */
+    epicsUInt64 batchMaxItemNs = 0;                       /**< longest item callback [ns] */
+    ItemOpen62541 *batchMaxItem = nullptr;                /**< item with the longest callback */
 };
 
 } // namespace DevOpcua

@@ -199,6 +199,8 @@ session=OPC1 options:
   - Verbosity level of debugging [default: 0 = off]
 * - `priority`
   - Priority of the subscription [0..255; default: 0 = lowest]
+* - `resetstats`
+  - Resets the data change callback statistics (any value)
 :::
 
 ## OPC UA Security Management
@@ -348,6 +350,33 @@ Item line (selection):
 * `dataNodes`, `dataLeafs`:
   number of structure nodes and leaf elements of a structured item
   (not shown for scalars and arrays).
+
+The subscription line includes timing statistics
+of the data change callbacks,
+i.e., the time spent pushing the data of the items
+into the data elements and records, in the client library's callback thread:
+
+```
+subscription=SUB session=SESS interval=100(100) prio=0(0) enable=y(Y) debug=0 items=1 callbacks=3 notifications=6 avgMs=102.000 maxMs=300.000 lastMs=4.000 overInterval=1 slowestItemMs=300.000(ns=2;s=item)
+```
+
+* `callbacks`, `notifications`: number of callbacks and of data notifications (items) in them
+* `avgMs`, `maxMs`, `lastMs`: average, maximum and latest duration of a callback [ms]
+* `overInterval`: number of callbacks that took longer than the publishing interval
+* `slowestItemMs`: longest time for a single item [ms], with that item's node id in brackets
+  (shown once an item has been received)
+
+Reset the statistics with `opcuaOptions <subscription> resetstats=1`.
+
+The UA SDK calls back once for all items of a publish response.
+open62541 calls back once per item; these calls are summed up and counted as one
+callback per iteration of the session's worker thread (which normally processes
+one publish response), so that the numbers of both client libraries compare.
+As open62541 does not tell where a publish response ends,
+publish responses that are processed in the same iteration
+(e.g., after a delay, or while another thread waits for a synchronous service call)
+are counted as one callback with the sum of their durations,
+which may also be counted in `overInterval`.
 
 ### Command `opcuaShowTypes`
 
