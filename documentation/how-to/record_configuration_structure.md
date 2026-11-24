@@ -66,6 +66,12 @@ see [Identifying Nodes by BrowseName](record_configuration_scalar.md#identifying
 * - `register`
   - `n`
   - Register item with server for performance [`y`/`n`]
+* - `update`
+  - `change`
+  - Default for the element records (which can override it):
+    which monitor updates are passed to them:
+    `change`/`chg` (only changes of value or status), `always`/`alw` (all);
+    see [Updating Only Changed Elements](#updating-only-changed-elements)
 * - `bini`
   - `read`
   - Behavior at init: `read`, `ignore`, `write`
@@ -152,6 +158,11 @@ are accessed by other regular input/output records.
   - `y`
   - Enable monitoring. For outputs, enables readback
     [`y`/`n`; alias: `readback`]
+* - `update`
+  - setting of the `opcuaItem` record
+  - Which monitor updates process the record:
+    `change`/`chg` (only changes of value or status), `always`/`alw` (all);
+    see [Updating Only Changed Elements](#updating-only-changed-elements)
 * - `timestamp`
   - `server`
   - Source of timestamp: `server`/`source`/`data`
@@ -185,3 +196,104 @@ record(ai, "$(P)FOO:REALA") {
 * `element=STRUCT.BOOL`:
   Refers to the `BOOL` sub-element inside the `STRUCT` element
   of the structure that the `opcuaItem` record points to.
+
+(updating-only-changed-elements)=
+
+## Updating Only Changed Elements
+
+:::{versionadded} 0.12
+The `update` option.
+:::
+
+The OPC UA server sends the complete structure
+whenever any of its members changes.
+Processing every element record for every update of the structure,
+even if the value of its element has not changed,
+would waste most of the work for large structures,
+where only a small part of the elements changes between updates
+(e.g., the state of a PLC with thousands of boolean flags):
+the IOC would spend most of its time processing records
+that do not change.
+
+Therefore, by default (`update=change` or `update=chg`),
+an element record is only processed for a monitor update
+if the value of its element or the status of the item has changed
+since the last monitor update that was passed to it.
+An element that is absent from the structure
+(an optional member that is not set or a union choice that is not taken)
+counts as unchanged if it was absent in the last update, too.
+
+With `update=always` (or `update=alw`)
+in its link,
+an element record is processed for every monitor update of the structure.
+
+:::{note}
+With the open62541 client library before version 1.3,
+the `update` option has no effect:
+element records are processed for every monitor update
+(as with `update=always`).
+:::
+
+The `update` option only applies to elements of structures
+and to data updates from the monitored item (subscription).
+It is ignored for records that access a single scalar variable,
+as the OPC UA monitor only sends their data when the value (or status) has changed.
+Data from explicit reads
+(e.g., `bini=read` or processing a non-monitored input record)
+always processes the records.
+
+Set in the link of the `opcuaItem` record,
+the `update` option is the default for all its element records.
+Element records can override it with their own `update` option.
+The `opcuaItem` record itself is still processed for every update.
+
+```
+# Element records only process on changes (default)...
+record(opcuaItem, "$(P)PLC:STATE") {
+    field(DTYP, "OPCUA")
+    field(INP, "@SLOW ns=3;s=\"DB1\".\"STATE\"")
+    field(SCAN, "I/O Intr")
+}
+
+record(bi, "$(P)PLC:VALVE1:OPEN") {
+    field(DTYP, "OPCUA")
+    field(INP, "@$(P)PLC:STATE element=VALVE1.OPEN")
+    field(SCAN, "I/O Intr")
+}
+
+# ...except this one, which is processed for every update
+record(longin, "$(P)PLC:HEARTBEAT") {
+    field(DTYP, "OPCUA")
+    field(INP, "@$(P)PLC:STATE element=HEARTBEAT update=always")
+    field(SCAN, "I/O Intr")
+    field(FLNK, "$(P)PLC:WATCHDOG")
+}
+```
+
+The following updates are always passed to the element records:
+
+* the data of explicit reads (including `bini=read`)
+  and the first monitor update after (re)connecting or after a read,
+* updates after a connection loss,
+* the first update after the record has written to its element
+  (so that the readback shows the server's value).
+
+:::{caution}
+Unchanged element records are not processed, so:
+
+* their timestamp (`TIME` field) is not updated,
+  i.e., it is the time of the last change,
+  not the time of the last update of the structure.
+  This also applies to timestamps taken from the data (`timestamp=@<element>`);
+* records linked through their forward link (`FLNK`)
+  are only processed when the value changes.
+
+Use `update=always`
+for records that need to be processed
+for every update of the structure.
+:::
+
+:::{tip}
+`opcuaShow <subscription> 1` shows the item options, including `update`;
+`opcuaShow <subscription> 2` adds the options of the element records.
+:::
