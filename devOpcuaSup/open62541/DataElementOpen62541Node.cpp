@@ -277,7 +277,10 @@ DataElementOpen62541Node::setIncomingData (const UA_Variant &value, ProcessReaso
                       << (type->typeKind == UA_DATATYPEKIND_UNION ? " not taken choice " : " absent optional ")
                       << variantTypeString(memberType) << (pelem->isArray ? " array" : " scalar") << std::endl;
         }
-        pelem->setIncomingData(memberValue, memberData ? reason : ProcessReason::readFailure);
+        if (memberData)
+            pelem->setIncomingData(memberValue, reason);
+        else
+            pelem->setIncomingMissing(memberValue, reason);
     }
 }
 

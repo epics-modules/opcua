@@ -509,7 +509,7 @@ DataElementUaSdkNode::collectIncomingData (const UaVariant &value,
                     UaVariant memberValue(genericUnion.value());
                     deliver(pelem, memberValue, reason, pending);
                 } else {
-                    deliverMissing(pelem, it.first, pending);
+                    deliverMissing(pelem, it.first, reason, pending);
                 }
             }
         } else if (extensionObject.encoding() == UaExtensionObject::Binary) {
@@ -625,7 +625,7 @@ DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason r
             bit <<= 1;
             if (!present) {
                 if (pelem)
-                    deliverMissing(pelem, i, pending);
+                    deliverMissing(pelem, i, reason, pending);
                 continue;
             }
         }
@@ -662,7 +662,7 @@ DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason r
             continue;
         if (valueStatus == OpcUa_BadNoData) {
             if (pelem)
-                deliverMissing(pelem, i, pending);
+                deliverMissing(pelem, i, reason, pending);
             continue;
         }
         if (valueStatus != OpcUa_Good)
@@ -751,7 +751,10 @@ DataElementUaSdkNode::deliver (const std::shared_ptr<DataElementUaSdk> &pelem,
 }
 
 void
-DataElementUaSdkNode::deliverMissing (const std::shared_ptr<DataElementUaSdk> &pelem, int index, UpdateSink &pending)
+DataElementUaSdkNode::deliverMissing (const std::shared_ptr<DataElementUaSdk> &pelem,
+                                      int index,
+                                      ProcessReason reason,
+                                      UpdateSink &pending)
 {
     const UaStructureField field = definition.child(index);
     const OpcUa_BuiltInType type = field.valueType();
@@ -763,7 +766,7 @@ DataElementUaSdkNode::deliverMissing (const std::shared_ptr<DataElementUaSdk> &p
                                                              : " empty ")
                   << variantTypeString(type)
                   << (isArray ? " array" : " scalar") << std::endl;
-    pending.push_back({pelem, UaVariant(), ProcessReason::readFailure, true, type, isArray});
+    pending.push_back({pelem, UaVariant(), reason, true, type, isArray});
 }
 
 void
@@ -775,7 +778,7 @@ DataElementUaSdkNode::deliverPending (UpdateSink &pending)
             OpcUa_Variant_Initialize(&fakeValue);
             fakeValue.Datatype = u.missingType;
             fakeValue.ArrayType = u.missingArray;
-            u.pelem->setIncomingData(fakeValue, u.reason);
+            u.pelem->setIncomingMissing(fakeValue, u.reason);
         } else {
             u.pelem->takeIncomingData(u.value, u.reason);
         }
@@ -794,7 +797,7 @@ DataElementUaSdkNode::dissectStructure (const UaGenericStructureValue &genericSt
         if (stat == OpcUa_Good)
             deliver(pelem, memberValue, reason, pending);
         else if (stat == OpcUa_BadNoData)
-            deliverMissing(pelem, it.first, pending);
+            deliverMissing(pelem, it.first, reason, pending);
     }
 }
 

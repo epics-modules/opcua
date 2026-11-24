@@ -98,6 +98,20 @@ public:
         = 0;
 
     /**
+     * @brief Push the information that the structure member is absent into the DataElement.
+     *
+     * For absent optional members and union choices not taken.
+     * The element gets the (empty) value with reason readFailure.
+     *
+     * @param value  empty value of the member's type
+     * @param reason  reason of the structure update (e.g. incomingData)
+     */
+    virtual void setIncomingMissing(const UA_Variant &value, ProcessReason reason)
+    {
+        setIncomingData(value, ProcessReason::readFailure);
+    }
+
+    /**
      * @brief Push an incoming event into the DataElement.
      *
      * Called from the OPC UA client worker thread when an out-of-band

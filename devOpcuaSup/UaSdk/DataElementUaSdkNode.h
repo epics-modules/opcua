@@ -68,7 +68,7 @@ private:
     {
         std::shared_ptr<DataElementUaSdk> pelem;
         UaVariant value;
-        ProcessReason reason;
+        ProcessReason reason;        /**< for an absent member: reason of the structure update */
         bool missing;                /**< absent member: value unused, deliver an empty value of the type below */
         OpcUa_BuiltInType missingType;
         bool missingArray;
@@ -109,7 +109,10 @@ private:
                         ProcessReason reason,
                         UpdateSink &pending);
     /** @brief Collect the update for a child element whose member is absent (needs the cache lock). */
-    void deliverMissing(const std::shared_ptr<DataElementUaSdk> &pelem, int index, UpdateSink &pending);
+    void deliverMissing(const std::shared_ptr<DataElementUaSdk> &pelem,
+                        int index,
+                        ProcessReason reason,
+                        UpdateSink &pending);
     /** @brief Deliver the collected updates (without holding the cache lock). */
     static void deliverPending(UpdateSink &pending);
 

@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include <epicsTime.h>
+#include <errlog.h>
 
 #include <uaarraytemplates.h>
 #include <uaextensionobject.h>
@@ -42,6 +43,9 @@ protected:
         createDefinitions();
         createValue();
     }
+
+    // Scalar item: the update option makes no difference
+    void checkScalarIgnoresUpdateOption(const std::string &sessionName);
 
     // Read all leafs; check that every record got the expected time stamp
     void
@@ -196,6 +200,273 @@ TEST_F(StructureDissectTest, TimestampMemberWrongType)
     useTimestampElement("m0");
     build("dissectTsWrongType");
     expectRecordTimes(ItemUaSdk::uaToEpicsTime(UaDateTime(dv.SourceTimestamp), 0));
+}
+
+// Drain the incoming queues of all leafs
+// Returns the number of leafs that had an update (reading an update sets the record's TIME,
+// reading an empty queue doesn't)
+static unsigned int
+drainChanged(const std::vector<std::unique_ptr<RecordConnector>> &connectors,
+             const std::vector<std::unique_ptr<dbCommon, decltype(&std::free)>> &records,
+             std::vector<double> &values)
+{
+    unsigned int n = 0;
+    values.assign(connectors.size(), -1.0);
+    for (unsigned int i = 0; i < connectors.size(); i++) {
+        ProcessReason next = ProcessReason::none;
+        records[i]->time = epicsTimeStamp();
+        connectors[i]->readScalar(&values[i], &next);
+        if (records[i]->time.secPastEpoch || records[i]->time.nsec)
+            n++;
+    }
+    return n;
+}
+
+TEST_F(StructureDissectTest, UpdateOnChange)
+{
+    itemUpdate = UpdateOption::change;
+    build("dissectOnChange");
+    ASSERT_EQ(27u, connectors.size());
+    // Draining empty queues logs an error for every leaf
+    eltc(0);
+    std::vector<double> values;
+    const unsigned int changed = leafIndex(1, 1, 1);
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after first update";
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainChanged(connectors, records, values)) << "leafs updated without a change";
+
+    // Change a single leaf (m1.m1.m1)
+    {
+        UaVariant var(dv.Value);
+        UaExtensionObject eo;
+        ASSERT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), var.toExtensionObject(eo));
+        UaGenericStructureValue root(eo, defs[0]);
+        UaGenericStructureValue l1 = root.genericStructure(1);
+        UaGenericStructureValue l2 = l1.genericStructure(1);
+        UaVariant v;
+        v.setDouble(42.0);
+        ASSERT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), l2.setField(1, v));
+        ASSERT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), l1.setField(1, l2));
+        ASSERT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), root.setField(1, l1));
+        setDataValue(root);
+    }
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(1u, drainChanged(connectors, records, values)) << "leafs updated after changing one leaf";
+    EXPECT_EQ(42.0, values[changed]);
+
+    // A status change updates all leafs
+    dv.StatusCode = OpcUa_UncertainLastUsableValue;
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(27u, drainChanged(connectors, records, values)) << "leafs updated after a status change";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainChanged(connectors, records, values)) << "leafs updated without a status change";
+    dv.StatusCode = OpcUa_Good;
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(27u, drainChanged(connectors, records, values)) << "leafs updated after the status went back";
+
+    // A record writing to its leaf gets the next incoming value (readback)
+    ASSERT_EQ(0, connectors[leafIndex(2, 0, 1)]->writeScalar(static_cast<epicsFloat64>(7.0)));
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(1u, drainChanged(connectors, records, values)) << "leafs updated after a record wrote";
+    EXPECT_EQ(1.0, values[leafIndex(2, 0, 1)]) << "readback of the written leaf";
+
+    // After a connection loss, all leafs get the next incoming value
+    item->setIncomingEvent(ProcessReason::connectionLoss);
+    waitForCallbacks();
+    drainChanged(connectors, records, values);
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(27u, drainChanged(connectors, records, values)) << "leafs updated after a connection loss";
+
+    errlogFlush();
+    eltc(1);
+}
+
+// With update=always, the item's elements are updated for every monitor update
+TEST_F(StructureDissectTest, UpdateAlways)
+{
+    itemUpdate = UpdateOption::always;
+    build("dissectAlways");
+    for (const auto &pcon : connectors)
+        ASSERT_FALSE(pcon->plinkinfo->updateOnChange) << "setting of " << pcon->getRecordName();
+    eltc(0);
+    std::vector<double> values;
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after first update";
+    for (int i = 0; i < 2; i++) {
+        update();
+        waitForCallbacks();
+        EXPECT_EQ(27u, drainChanged(connectors, records, values)) << "leafs updated by unchanged monitor update " << i;
+    }
+
+    errlogFlush();
+    eltc(1);
+}
+
+// The update option of an element record overrides the item's setting (its default)
+// (the parser sets the element's default from the item: here, the element's setting is changed directly)
+TEST_F(StructureDissectTest, UpdateOnChangeElementOverridesItem)
+{
+    itemUpdate = UpdateOption::change;
+    build("dissectOnChangeOverride");
+    const unsigned int always = leafIndex(0, 1, 2);
+    connectors[always]->plinkinfo->updateOnChange = false;
+    eltc(0);
+    std::vector<double> values;
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after first update";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(1u, drainChanged(connectors, records, values)) << "leafs updated without a change";
+    EXPECT_EQ(2.0, values[always]) << "element with update=always";
+
+    errlogFlush();
+    eltc(1);
+}
+
+TEST_F(StructureDissectTest, UpdateAlwaysElementOverridesItem)
+{
+    itemUpdate = UpdateOption::always;
+    build("dissectAlwaysOverride");
+    const unsigned int onChange = leafIndex(2, 1, 0);
+    connectors[onChange]->plinkinfo->updateOnChange = true;
+    eltc(0);
+    std::vector<double> values;
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after first update";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(26u, drainChanged(connectors, records, values)) << "leafs updated without a change";
+    EXPECT_EQ(-1.0, values[onChange]) << "element with update=change";
+
+    errlogFlush();
+    eltc(1);
+}
+
+// update=chg only applies to data updates from the monitored item:
+// read data is always passed, and the next monitor update after a read is passed, too
+TEST_F(StructureDissectTest, UpdateOnChangeOnlyFiltersMonitorUpdates)
+{
+    itemUpdate = UpdateOption::change;
+    build("dissectOnChangeRead");
+    eltc(0);
+    std::vector<double> values;
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after first update";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainChanged(connectors, records, values)) << "leafs updated by an unchanged monitor update";
+
+    update(ProcessReason::readComplete);
+    waitForCallbacks();
+    EXPECT_EQ(27u, drainChanged(connectors, records, values)) << "leafs updated by unchanged read data";
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(27u, drainChanged(connectors, records, values)) << "leafs updated by the first monitor update after a read";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainChanged(connectors, records, values)) << "leafs updated by a second unchanged monitor update";
+
+    errlogFlush();
+    eltc(1);
+}
+
+// Without an update option, the item and its elements use the default (update=change)
+TEST_F(StructureDissectTest, UpdateDefaultIsChange)
+{
+    itemUpdate = UpdateOption::notSet;
+    build("dissectDefault");
+    for (const auto &pcon : connectors)
+        ASSERT_TRUE(pcon->plinkinfo->updateOnChange) << "default of " << pcon->getRecordName();
+    eltc(0);
+    std::vector<double> values;
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after first update";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainChanged(connectors, records, values)) << "leafs updated without a change";
+
+    errlogFlush();
+    eltc(1);
+}
+
+// An element record with update=always overrides the item's default (update=change)
+TEST_F(StructureDissectTest, UpdateAlwaysElementOverridesDefault)
+{
+    itemUpdate = UpdateOption::notSet;
+    build("dissectDefaultOverride");
+    const unsigned int always = leafIndex(1, 2, 0);
+    connectors[always]->plinkinfo->updateOnChange = false;
+    eltc(0);
+    std::vector<double> values;
+
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after first update";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(1u, drainChanged(connectors, records, values)) << "leafs updated without a change";
+    EXPECT_EQ(0.0, values[always]) << "element with update=always";
+
+    errlogFlush();
+    eltc(1);
+}
+
+// For a scalar (non-structure) item, the update option is ignored:
+// every monitor update is passed, even if the value has not changed
+void
+StructureDissectTest::checkScalarIgnoresUpdateOption(const std::string &sessionName)
+{
+    buildScalar(sessionName);
+    ASSERT_EQ(1u, connectors.size());
+    std::vector<double> values;
+
+    for (int i = 0; i < 3; i++) {
+        setScalarValue(5.0);
+        update();
+        waitForCallbacks();
+        EXPECT_EQ(1u, drainChanged(connectors, records, values)) << "record not updated by unchanged monitor update " << i;
+        EXPECT_EQ(5.0, values[0]);
+    }
+}
+
+TEST_F(StructureDissectTest, ScalarItemIgnoresUpdateDefault)
+{
+    itemUpdate = UpdateOption::notSet;
+    checkScalarIgnoresUpdateOption("scalarDefault");
+}
+
+TEST_F(StructureDissectTest, ScalarItemIgnoresUpdateChange)
+{
+    itemUpdate = UpdateOption::change;
+    checkScalarIgnoresUpdateOption("scalarChange");
+}
+
+TEST_F(StructureDissectTest, ScalarItemIgnoresUpdateAlways)
+{
+    itemUpdate = UpdateOption::always;
+    checkScalarIgnoresUpdateOption("scalarAlways");
 }
 
 TEST_F(StructureDissectTest, ReadPartiallyConnectedStructure)
@@ -441,6 +712,38 @@ TEST_F(StructureDissectMixedTest, WriteNestedMember)
     EXPECT_EQ(1, u.switchValue());
     EXPECT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), u.value().toDouble(dbl));
     EXPECT_EQ(4.5, dbl);
+}
+
+// update=chg: absent members (o2, in.y, u.b) that stay absent count as unchanged
+TEST_F(StructureDissectMixedTest, UpdateOnChangeSkipsAbsentMembers)
+{
+    itemUpdate = UpdateOption::change;
+    build("dissectMixedOnChange");
+    eltc(0);
+    std::vector<double> values;
+
+    update();
+    waitForCallbacks();
+    checkRecords();
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainChanged(connectors, records, values)) << "leafs updated without a change";
+
+    // Read data is always passed (absent members, too), and the next monitor update after it
+    update(ProcessReason::readComplete);
+    waitForCallbacks();
+    EXPECT_EQ(static_cast<unsigned int>(noOfRecords), drainChanged(connectors, records, values))
+        << "leafs updated by unchanged read data";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(static_cast<unsigned int>(noOfRecords), drainChanged(connectors, records, values))
+        << "leafs updated by the first monitor update after a read";
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainChanged(connectors, records, values)) << "leafs updated by a second unchanged monitor update";
+
+    errlogFlush();
+    eltc(1);
 }
 
 // A value of an abstract type (e.g. Structure) may change its concrete type:
