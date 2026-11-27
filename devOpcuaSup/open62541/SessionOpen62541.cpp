@@ -37,7 +37,11 @@
 #include <open62541/client_highlevel.h>
 #include <open62541/client_highlevel_async.h>
 #include <open62541/client_config_default.h>
+#if UA_OPEN62541_VER_MAJOR * 100 + UA_OPEN62541_VER_MINOR < 105
 #include <open62541/plugin/pki_default.h>
+#else
+#include <open62541/plugin/certificategroup_default.h>
+#endif
 #include <open62541/plugin/log_stdout.h>
 
 #include <iostream>
@@ -687,33 +691,56 @@ SessionOpen62541::connect (bool manual)
         // The files are (re-)read on every connection attempt.
         // UA_CertificateVerification_CertFolders() is not used, as it supports
         // only one revocation list folder (and only on Linux).
-        FileContents trusted, issuers, crls;
+        FileContents trusted, issuers, crls, issuerCrls;
         const std::vector<std::string> certExt = {"der", "pem"};
         const std::vector<std::string> crlExt = {"crl", "der", "pem"};
         loadFolder(securityCertificateTrustListDir, certExt, trusted);
         loadFolder(securityIssuersCertificatesDir, certExt, issuers);
         loadFolder(securityCertificateRevocationListDir, crlExt, crls);
         if (securityIssuersRevocationListDir != securityCertificateRevocationListDir)
-            loadFolder(securityIssuersRevocationListDir, crlExt, crls);
+            loadFolder(securityIssuersRevocationListDir, crlExt, issuerCrls);
         if (debug) {
             std::cout << "Session " << name
                       << ": (connect) PKI has " << trusted.size() << " trusted certificates, "
                       << issuers.size() << " issuer certificates, "
-                      << crls.size() << " revocation lists"
+                      << crls.size() + issuerCrls.size() << " revocation lists"
                       << std::endl;
         }
 
-        if (config->certificateVerification.clear)
-            config->certificateVerification.clear(&config->certificateVerification);
-        // Copies (parses) the certificates and CRLs
+        // The library copies (parses) the certificates and CRLs
         std::vector<UA_ByteString> trustedViews = byteStringViews(trusted);
         std::vector<UA_ByteString> issuersViews = byteStringViews(issuers);
         std::vector<UA_ByteString> crlsViews = byteStringViews(crls);
+        std::vector<UA_ByteString> issuerCrlsViews = byteStringViews(issuerCrls);
+#if UA_OPEN62541_VER_MAJOR * 100 + UA_OPEN62541_VER_MINOR >= 105
+        // v1.5 replaced the PKI provider with certificate groups:
+        // pass the files as a trust list to the memory based store.
+        UA_TrustListDataType trustList;
+        UA_TrustListDataType_init(&trustList);
+        trustList.specifiedLists = UA_TRUSTLISTMASKS_ALL;
+        trustList.trustedCertificates = trustedViews.data();
+        trustList.trustedCertificatesSize = trustedViews.size();
+        trustList.trustedCrls = crlsViews.data();
+        trustList.trustedCrlsSize = crlsViews.size();
+        trustList.issuerCertificates = issuersViews.data();
+        trustList.issuerCertificatesSize = issuersViews.size();
+        trustList.issuerCrls = issuerCrlsViews.data();
+        trustList.issuerCrlsSize = issuerCrlsViews.size();
+        UA_NodeId groupId = UA_NS0ID(SERVERCONFIGURATION_CERTIFICATEGROUPS_DEFAULTAPPLICATIONGROUP);
+        UA_StatusCode status = UA_CertificateGroup_Memorystore(&config->certificateVerification,
+                                                               &groupId, &trustList,
+                                                               config->logging, nullptr);
+#else
+        // UA_CertificateVerification_Trustlist() takes a single revocation list
+        crlsViews.insert(crlsViews.end(), issuerCrlsViews.begin(), issuerCrlsViews.end());
+        if (config->certificateVerification.clear)
+            config->certificateVerification.clear(&config->certificateVerification);
         UA_StatusCode status = UA_CertificateVerification_Trustlist(
             &config->certificateVerification,
             trustedViews.data(), trustedViews.size(),
             issuersViews.data(), issuersViews.size(),
             crlsViews.data(), crlsViews.size());
+#endif
         if (UA_STATUS_IS_BAD(status))
             errlogPrintf("OPC UA session %s: setting up PKI context failed with status %s\n",
                          name.c_str(), UA_StatusCode_name(status));
