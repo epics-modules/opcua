@@ -285,7 +285,7 @@ SessionUaSdk::setOption (const std::string &name, const std::string &value)
     } else {
         max = connectInfo.nMaxOperationsPerServiceCall + readNodesMax;
     }
-    if (updateReadBatcher) reader.setParams(max, readTimeoutMin, readTimeoutMax);
+    if (updateReadBatcher) reader.setParams(max / no_of_properties_read, readTimeoutMin, readTimeoutMax);
 
     if (connectInfo.nMaxOperationsPerServiceCall > 0 && writeNodesMax > 0) {
         max = std::min<unsigned int>(connectInfo.nMaxOperationsPerServiceCall, writeNodesMax);
