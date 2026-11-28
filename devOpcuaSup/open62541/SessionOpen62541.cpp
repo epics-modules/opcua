@@ -50,6 +50,8 @@
 #include <cstdio>
 #include <cctype>
 #include <sstream>
+#include <fstream>
+#include <iterator>
 #include <vector>
 
 #ifdef _WIN32
@@ -78,17 +80,18 @@ loadFile(const char *const path) {
         return fileContents;
     }
 
-    /* Get the file length, allocate the data and read */
+    /* Get the file length, allocate the data and read.
+     * The buffer is allocated by the library (not with UA_malloc, which may
+     * expand to this module's malloc), as it is freed by the library
+     * (e.g. through UA_ByteString_clear or as part of an identity token). */
     fseek(fp, 0, SEEK_END);
-    fileContents.length = (size_t)ftell(fp);
-    fileContents.data = (UA_Byte *)UA_malloc(fileContents.length * sizeof(UA_Byte));
-    if(fileContents.data) {
+    long length = ftell(fp);
+    if(length > 0 &&
+       UA_ByteString_allocBuffer(&fileContents, (size_t)length) == UA_STATUSCODE_GOOD) {
         fseek(fp, 0, SEEK_SET);
         size_t read = fread(fileContents.data, sizeof(UA_Byte), fileContents.length, fp);
         if(read != fileContents.length)
             UA_ByteString_clear(&fileContents);
-    } else {
-        fileContents.length = 0;
     }
     fclose(fp);
 
@@ -97,12 +100,16 @@ loadFile(const char *const path) {
 /* end of included loadFile helper code */
 
 #ifdef HAS_SECURITY
+typedef std::vector<std::vector<UA_Byte>> FileContents;
+
 /* Load all files with one of the given extensions (case insensitive) from a folder.
- * The file contents are appended to 'files' (to be cleared by the caller). */
+ * The file contents are appended to 'files'.
+ * (The buffers are owned by this module: open62541 only gets views of them,
+ * nothing is freed across the library boundary.) */
 static void
 loadFolder(const std::string &folder,
            const std::vector<std::string> &extensions,
-           std::vector<UA_ByteString> &files)
+           FileContents &files)
 {
     if (folder.empty())
         return;
@@ -142,18 +149,26 @@ loadFolder(const std::string &folder,
         if (path.back() != '/' && path.back() != sep)
             path += sep;
         path += name;
-        UA_ByteString content = loadFile(path.c_str());
-        if (content.length)
-            files.push_back(content);
+        std::ifstream file(path, std::ios::binary);
+        std::vector<UA_Byte> content((std::istreambuf_iterator<char>(file)),
+                                     std::istreambuf_iterator<char>());
+        if (!content.empty())
+            files.push_back(std::move(content));
     }
 }
 
-static void
-clearFiles(std::vector<UA_ByteString> &files)
+/* Non-owning UA_ByteString views of file contents */
+static std::vector<UA_ByteString>
+byteStringViews(FileContents &files)
 {
-    for (auto &file : files)
-        UA_ByteString_clear(&file);
-    files.clear();
+    std::vector<UA_ByteString> views;
+    for (auto &file : files) {
+        UA_ByteString view;
+        view.length = file.size();
+        view.data = file.data();
+        views.push_back(view);
+    }
+    return views;
 }
 #endif // #ifdef HAS_SECURITY
 
@@ -652,7 +667,7 @@ SessionOpen62541::connect (bool manual)
         // The files are (re-)read on every connection attempt.
         // UA_CertificateVerification_CertFolders() is not used, as it supports
         // only one revocation list folder (and only on Linux).
-        std::vector<UA_ByteString> trusted, issuers, crls;
+        FileContents trusted, issuers, crls;
         const std::vector<std::string> certExt = {"der", "pem"};
         const std::vector<std::string> crlExt = {"crl", "der", "pem"};
         loadFolder(securityCertificateTrustListDir, certExt, trusted);
@@ -670,14 +685,15 @@ SessionOpen62541::connect (bool manual)
 
         if (config->certificateVerification.clear)
             config->certificateVerification.clear(&config->certificateVerification);
+        // Copies (parses) the certificates and CRLs
+        std::vector<UA_ByteString> trustedViews = byteStringViews(trusted);
+        std::vector<UA_ByteString> issuersViews = byteStringViews(issuers);
+        std::vector<UA_ByteString> crlsViews = byteStringViews(crls);
         UA_StatusCode status = UA_CertificateVerification_Trustlist(
             &config->certificateVerification,
-            trusted.data(), trusted.size(),
-            issuers.data(), issuers.size(),
-            crls.data(), crls.size());
-        clearFiles(trusted);
-        clearFiles(issuers);
-        clearFiles(crls);
+            trustedViews.data(), trustedViews.size(),
+            issuersViews.data(), issuersViews.size(),
+            crlsViews.data(), crlsViews.size());
         if (UA_STATUS_IS_BAD(status))
             errlogPrintf("OPC UA session %s: setting up PKI context failed with status %s\n",
                          name.c_str(), UA_StatusCode_name(status));
