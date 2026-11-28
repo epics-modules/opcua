@@ -148,7 +148,7 @@ opcuaSessionCallFunc(const iocshArgBuf *args)
 
         std::list<std::pair<std::string, std::string>> setopts;
         for (int i = 1; i < args[2].aval.ac; i++) {
-            auto options = splitString(args[2].aval.av[i], ':');
+            auto options = splitOptions(args[2].aval.av[i]);
             for (auto &opt : options) {
                 if (opt.empty()) continue;
                 auto keyval = splitString(opt, '=');
@@ -253,7 +253,7 @@ static
 
         std::list<std::pair<std::string, std::string>> setopts;
         for (int i = 1; i < args[3].aval.ac; i++) {
-            auto options = splitString(args[3].aval.av[i], ':');
+            auto options = splitOptions(args[3].aval.av[i]);
             for (auto &opt : options) {
                 if (opt.empty()) continue;
                 auto keyval = splitString(opt, '=');
@@ -314,7 +314,7 @@ applyOptions(const std::set<T *> &targets, const iocshArgBuf &optArgs)
         return;
     }
     for (int i = 1; i < optArgs.aval.ac; i++) {
-        auto options = splitString(optArgs.aval.av[i], ':');
+        auto options = splitOptions(optArgs.aval.av[i]);
         for (auto &opt : options) {
             if (opt.empty()) continue;
             if (opt.find('=') == std::string::npos) {

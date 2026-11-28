@@ -122,6 +122,42 @@ TEST(LinkParserTest, splitString_seriesOfEscapedBackslashesAndDelimiters) {
     EXPECT_EQ(*it++, "one..\\.two..\\three") << "path[0] not 'one..\\.two..\\three' after splitting '" << s << "'";
 }
 
+/* std::list<std::string> splitOptions(const std::string &str);
+ *
+ * @brief Split an iocsh option string ("key=value:key=value...") into options.
+ *
+ * Like splitString() with ':' as delimiter, but a colon after a single letter value
+ * followed by '/' or '\' (Windows drive letter) does not split.
+ */
+
+static std::list<std::string> L(std::initializer_list<std::string> l) { return l; }
+
+TEST(LinkParserTest, splitOptions_plain) {
+    EXPECT_EQ(splitOptions("a=1"), L({"a=1"}));
+    EXPECT_EQ(splitOptions("a=1:b=2:c"), L({"a=1", "b=2", "c"}));
+    EXPECT_EQ(splitOptions("sec-id=/ioc/cred:debug=1"), L({"sec-id=/ioc/cred", "debug=1"}));
+}
+
+TEST(LinkParserTest, splitOptions_windowsDriveLetter) {
+    EXPECT_EQ(splitOptions("sec-id=C:/ioc/cred"), L({"sec-id=C:/ioc/cred"}));
+    EXPECT_EQ(splitOptions(R"(sec-id=d:\ioc\cred)"), L({R"(sec-id=d:\ioc\cred)"}));
+    EXPECT_EQ(splitOptions("debug=1:sec-id=C:/ioc/cred:sec-mode=Sign"),
+              L({"debug=1", "sec-id=C:/ioc/cred", "sec-mode=Sign"}));
+}
+
+TEST(LinkParserTest, splitOptions_noDriveLetter) {
+    // single letter value, but next option does not start with a path separator
+    EXPECT_EQ(splitOptions("autoconnect=y:debug=1"), L({"autoconnect=y", "debug=1"}));
+    // more than one letter before the colon
+    EXPECT_EQ(splitOptions("a=bc:/x"), L({"a=bc", "/x"}));
+    // trailing colon
+    EXPECT_EQ(splitOptions("a=C:"), L({"a=C", ""}));
+}
+
+TEST(LinkParserTest, splitOptions_escapedColon) {
+    EXPECT_EQ(splitOptions(R"(sec-id=C\:/ioc/cred)"), L({"sec-id=C:/ioc/cred"}));
+}
+
 TEST(LinkParserTest, splitString_startsWithDelimiter) {
     const std::string s = ".two.three";
     auto path = splitString(s);

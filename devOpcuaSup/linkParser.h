@@ -40,6 +40,19 @@ bool getYesNo(const char c);
 std::list<std::string> splitString(const std::string &str,
                                    const char delim = defaultElementDelimiter);
 
+/**
+ * @brief Split an iocsh option string ("key=value:key=value...") into options.
+ *
+ * Like splitString() with ':' as delimiter, but a colon that follows a value
+ * consisting of a single letter and is followed by '/' or '\\' (a Windows path
+ * with a drive letter, e.g. "sec-id=C:/ioc/credentials") does not split.
+ *
+ * @param str  option string to split
+ *
+ * @return  options in order of appearance as list<string>
+ */
+std::list<std::string> splitOptions(const std::string &str);
+
 std::unique_ptr<linkInfo> parseLink(dbCommon *prec, const DBEntry &ent);
 
 } // namespace DevOpcua

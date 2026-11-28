@@ -123,6 +123,12 @@ opcuaOptions <pattern> [<options>]
   Both forms can be mixed and are processed in order.
   Without `options`, the current values of all options are shown.
 
+In all commands, options are separated by spaces or colons
+(e.g., `debug=1:autoconnect=n`).
+A colon in a value must be escaped with a backslash,
+except for Windows drive letters
+(e.g., `sec-id=C:/ioc/credentials` works as expected).
+
 Example:
 
 ```

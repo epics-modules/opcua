@@ -10,6 +10,7 @@
  *  based on code by Michael Davidsaver <mdavidsaver@ospreydcs.com>
  */
 
+#include <cctype>
 #include <memory>
 #include <iostream>
 #include <string>
@@ -17,6 +18,7 @@
 #include <cstddef>
 #include <cmath>
 #include <list>
+#include <iterator>
 #include <algorithm>
 
 #if defined(_WIN32)
@@ -74,6 +76,24 @@ splitString(const std::string &str, const char delim)
         prev = sep + 1;
     } while (sep < str.length() && prev <= str.length());
     return tokens;
+}
+
+std::list<std::string>
+splitOptions(const std::string &str)
+{
+    std::list<std::string> options = splitString(str, ':');
+    for (auto it = options.begin(); it != options.end(); ++it) {
+        auto next = std::next(it);
+        // "key=X" followed by "/..." or "\\...": Windows drive letter
+        if (next != options.end() && it->length() >= 2
+               && (*it)[it->length() - 2] == '='
+               && std::isalpha(static_cast<unsigned char>(it->back()))
+               && !next->empty() && (next->front() == '/' || next->front() == '\\')) {
+            it->append(":").append(*next);
+            next = options.erase(next);
+        }
+    }
+    return options;
 }
 
 std::unique_ptr<linkInfo>
