@@ -470,6 +470,10 @@ SessionOpen62541::setOption (const std::string &name, const std::string &value)
     } else {
         max = MaxNodesPerRead + readNodesMax;
     }
+    if (max == 1) {
+        // no space to read types
+        no_of_properties_read = 1;
+    }
     if (updateReadBatcher) reader.setParams(max / no_of_properties_read, readTimeoutMin, readTimeoutMax);
 
     if (MaxNodesPerWrite > 0 && writeNodesMax > 0) {
@@ -728,9 +732,11 @@ SessionOpen62541::processRequests (std::vector<std::shared_ptr<ReadRequest>> &ba
 
     UA_UInt32 i = 0;
     for (auto c : batch) {
-        UA_NodeId_copy(&c->item->getNodeId(), &request.nodesToRead[i].nodeId);
-        request.nodesToRead[i].attributeId = UA_ATTRIBUTEID_DATATYPE;
-        i++;
+        if (no_of_properties_read > 1) {
+            UA_NodeId_copy(&c->item->getNodeId(), &request.nodesToRead[i].nodeId);
+            request.nodesToRead[i].attributeId = UA_ATTRIBUTEID_DATATYPE;
+            i++;
+        }
         UA_NodeId_copy(&c->item->getNodeId(), &request.nodesToRead[i].nodeId);
         request.nodesToRead[i].attributeId = UA_ATTRIBUTEID_VALUE;
         itemsToRead->push_back(c->item);
@@ -2579,6 +2585,10 @@ SessionOpen62541::connectionStatusChanged (
                     max = std::min<unsigned int>(MaxNodesPerRead, readNodesMax);
                 else
                     max = MaxNodesPerRead + readNodesMax;
+                if (max == 1) {
+                    // no space to read type info
+                    no_of_properties_read = 1;
+                }
                 if (max != readNodesMax)
                     reader.setParams(max / no_of_properties_read, readTimeoutMin, readTimeoutMax);
 
@@ -2682,15 +2692,17 @@ SessionOpen62541::readComplete (UA_UInt32 transactionId,
             if (i >= response->resultsSize) {
                 item->setIncomingEvent(ProcessReason::readFailure);
             } else {
-                const UA_DataType* type = nullptr;
-                if (!UA_STATUS_IS_BAD(response->results[i].status)) {
-                    type = UA_Client_findDataType(client, static_cast<UA_NodeId *>(response->results[i].value.data));
-                }
-                i++;
-                if (typeKindOf(type) == UA_DATATYPEKIND_ENUM  &&
-                    typeKindOf(response->results[i].value.type) == UA_DATATYPEKIND_INT32) {
-                    // Enums arrive as INT32. Tweak the type to what we find in structs for better diagnosics.
-                    response->results[i].value.type = type;
+                if (no_of_properties_read > 1) {
+                  const UA_DataType* type = nullptr;
+                  if (!UA_STATUS_IS_BAD(response->results[i].status)) {
+                        type = UA_Client_findDataType(client, static_cast<UA_NodeId *>(response->results[i].value.data));
+                    }
+                    i++;
+                    if (typeKindOf(type) == UA_DATATYPEKIND_ENUM  &&
+                        typeKindOf(response->results[i].value.type) == UA_DATATYPEKIND_INT32) {
+                        // Enums arrive as INT32. Tweak the type to what we find in structs for better diagnosics.
+                        response->results[i].value.type = type;
+                    }
                 }
                 if (debug >= 5) {
                     std::cout << "** Session " << name

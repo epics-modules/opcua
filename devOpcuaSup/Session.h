@@ -384,7 +384,7 @@ protected:
     std::string securityIdentityFile;      /**< full path to file with Identity token settings */
     std::string securityUserName;          /**< user name set in Username token */
 
-    const int no_of_properties_read = 2;   /* always read type and value */
+    unsigned int no_of_properties_read = 2; /* try to read type and value */
 };
 
 

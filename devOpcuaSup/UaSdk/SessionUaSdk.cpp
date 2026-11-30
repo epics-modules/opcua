@@ -285,6 +285,10 @@ SessionUaSdk::setOption (const std::string &name, const std::string &value)
     } else {
         max = connectInfo.nMaxOperationsPerServiceCall + readNodesMax;
     }
+    if (max == 1) {
+        // no space to read type info
+        no_of_properties_read = 1;
+    }
     if (updateReadBatcher) reader.setParams(max / no_of_properties_read, readTimeoutMin, readTimeoutMax);
 
     if (connectInfo.nMaxOperationsPerServiceCall > 0 && writeNodesMax > 0) {
@@ -445,9 +449,11 @@ SessionUaSdk::processRequests(std::vector<std::shared_ptr<ReadRequest>> &batch)
     nodesToRead.create(static_cast<OpcUa_UInt32>(batch.size() * no_of_properties_read));
     OpcUa_UInt32 i = 0;
     for (auto c : batch) {
-        c->item->getNodeId().copyTo(&nodesToRead[i].NodeId);
-        nodesToRead[i].AttributeId = OpcUa_Attributes_DataType;
-        i++;
+        if (no_of_properties_read > 1) {
+            c->item->getNodeId().copyTo(&nodesToRead[i].NodeId);
+            nodesToRead[i].AttributeId = OpcUa_Attributes_DataType;
+            i++;
+        }
         c->item->getNodeId().copyTo(&nodesToRead[i].NodeId);
         nodesToRead[i].AttributeId = OpcUa_Attributes_Value;
         itemsToRead->push_back(c->item);
@@ -1305,11 +1311,13 @@ SessionUaSdk::readComplete (OpcUa_UInt32 transactionId,
             if (i >= values.length()) {
                 item->setIncomingEvent(ProcessReason::readFailure);
             } else {
-                UaNodeId typeId;
-                if (OpcUa_IsGood(values[i].StatusCode)) {
-                    UaVariant(values[i].Value).toNodeId(typeId);
+                if (no_of_properties_read > 1) {
+                    UaNodeId typeId;
+                    if (OpcUa_IsGood(values[i].StatusCode)) {
+                        UaVariant(values[i].Value).toNodeId(typeId);
+                    }
+                    i++;
                 }
-                i++;
                 if (debug >= 5) {
                     std::cout << "** Session " << name.c_str()
                               << ": (readComplete) getting data for item "
