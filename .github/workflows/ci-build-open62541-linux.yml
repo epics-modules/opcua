@@ -11,14 +11,23 @@
 name: open62541 Linux build and end-to-end test
 
 # Trigger on pushes and PRs to any branch
+# Skip builds for changes that only affect the documentation
+# or the other client library
 on:
   push:
     paths-ignore:
-      - 'documentation/*'
+      - 'documentation/**'
       - '**/*.html'
       - '**/*.md'
       - 'devOpcuaSup/UaSdk/*'
+      - 'unitTestApp/src/UaSdk/*'
   pull_request:
+    paths-ignore:
+      - 'documentation/**'
+      - '**/*.html'
+      - '**/*.md'
+      - 'devOpcuaSup/UaSdk/*'
+      - 'unitTestApp/src/UaSdk/*'
   workflow_dispatch:
 
 env:
