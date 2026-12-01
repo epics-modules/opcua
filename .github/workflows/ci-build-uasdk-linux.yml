@@ -11,14 +11,23 @@
 name: UA SDK Linux build and end-to-end test
 
 # Trigger on pushes and PRs to any branch
+# Skip builds for changes that only affect the documentation
+# or the other client library
 on:
   push:
     paths-ignore:
-      - 'documentation/*'
+      - 'documentation/**'
       - '**/*.html'
       - '**/*.md'
       - 'devOpcuaSup/open62541/*'
+      - 'unitTestApp/src/open62541/*'
   pull_request:
+    paths-ignore:
+      - 'documentation/**'
+      - '**/*.html'
+      - '**/*.md'
+      - 'devOpcuaSup/open62541/*'
+      - 'unitTestApp/src/open62541/*'
   workflow_dispatch:
 
 env:
