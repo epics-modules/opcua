@@ -39,3 +39,32 @@ This is a standard EPICS module.
    ```bash
    make
    ```
+
+5. **_(Optional:)_ Run the tests:**
+   If `GTEST` is configured, the unit tests are built with the module.
+   Run them from the top of the module:
+
+   ```bash
+   make -C unitTestApp/src runtests
+   ```
+
+   The module also contains an end-to-end test suite
+   that starts an OPC UA test server (Python, based on `asyncua`)
+   and a standalone test IOC linked against the module,
+   and checks connection handling, reading and writing of data,
+   and OPC UA security
+   (message security, certificate trust, user authentication).
+   It needs Python (>= 3.11) and a few Python packages:
+
+   ```bash
+   python3 -m pip install pytest asyncua pyepics run-iocsh
+   make -C end2endTest/ioc
+   pytest -v end2endTest
+   ```
+
+   The security tests are skipped
+   if the module was built without crypto support.
+   See the [end-to-end test README][end2end-readme] for details.
+
+<!-- Links -->
+[end2end-readme]: https://github.com/epics-modules/opcua/blob/master/end2endTest/README.md

@@ -59,20 +59,20 @@ UASDK_USE_XMLPARSER = YES
 
 
 # Path to the Open62541 installation
-#OPEN62541 = /opt/opcua/open62541-1.3.8-debian11
+#OPEN62541 = /opt/opcua/open62541-1.5.10
 
-# How the Unified Automation SDK shared libraries will be deployed
+# How the Open62541 shared libraries will be deployed
 #   SYSTEM = shared libs are in a system location
-#   PROVIDED = shared libs are in $(UASDK_SHRLIB_DIR)
+#   PROVIDED = shared libs are in $(OPEN62541_SHRLIB_DIR)
 #   INSTALL = shared libs are installed (copied) into this module
-#   EMBED = link SDK code statically into libopcua,
-#           SDK libraries are not required on target system
+#   EMBED = link Open62541 code statically into libopcua,
+#           Open62541 libraries are not required on target system
 OPEN62541_DEPLOY_MODE = EMBED
 OPEN62541_LIB_DIR = $(OPEN62541)/lib
 OPEN62541_SHRLIB_DIR = $(OPEN62541)/bin
 # How the Open62541 libraries were built
 OPEN62541_USE_CRYPTO = YES
-# Required for structure support
+# Required for structure and enum support (needs libxml2)
 OPEN62541_USE_XMLPARSER = YES
 
 # Windows/MSVC only

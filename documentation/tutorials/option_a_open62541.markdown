@@ -21,8 +21,10 @@ Please contact the authors
 ## Prerequisites
 
 * [open62541](https://www.open62541.org/) SDK / C library
-  (the v1.2, v1.3, v1.4 and v1.5 series are supported and tested;
-  their system packages should also work.)
+  (the v1.2, v1.3, v1.4 and v1.5 series are supported;
+  the v1.3, v1.4 and v1.5 series are tested on Linux and Windows,
+  v1.2 on Linux only.
+  Their system packages should also work.)
 
 * Cmake (3.x) if you're building open62541 from sources.
 
@@ -41,6 +43,20 @@ Please contact the authors
   See below for Windows instructions.
   In your `CONFIG_SITE.local` file (see below),
   enable the OPC UA Security option.
+
+* For support of structured data types and enumerations,
+  the Device Support uses the libxml2 XML parser
+  to read the type dictionaries from the server.
+  You need libxml2 on your system -
+  both when compiling the Device Support module
+  and when generating any binaries (IOCs).
+  On Linux, the development package is called
+  `libxml2-devel` on RedHat/CentOS/Fedora
+  and `libxml2-dev` on Debian/Ubuntu,
+  the runtime package is called `libxml2`.
+  See below for Windows instructions.
+  In your `CONFIG_SITE.local` file (see below),
+  enable the XML parser option.
 
 ## Building Open62541
 
@@ -145,9 +161,21 @@ under Windows.
 
 * Install the necessary tools and dependencies
   using the `pacman` system package manager.
-  You will need `mingw-w64-x86_64-cmake`,
-  `mingw-w64-x86_64-libxml2`
-  and `mingw-w64-x86_64-openssl`.
+  The Device Support is tested
+  in the MSYS2 `UCRT64` environment.
+  There, you will need `mingw-w64-ucrt-x86_64-toolchain`,
+  `mingw-w64-ucrt-x86_64-cmake`,
+  `mingw-w64-ucrt-x86_64-libxml2`
+  and `mingw-w64-ucrt-x86_64-openssl`.
+  (In the older `MINGW64` environment,
+  the package names start with `mingw-w64-x86_64-`.)
+
+* The open62541 v1.3 series does not build with OpenSSL 4,
+  which MSYS2 provides since late 2026.
+  To build v1.3, install an OpenSSL 3 package separately
+  and point cmake to it
+  by adding `-DOPENSSL_ROOT_DIR=/path/to/openssl3` to the options below.
+  The open62541 v1.4 and v1.5 series are not affected.
 
 * Unpack the open62541 distribution.
   Create a build directory on the top level and `cd` into it.
@@ -234,8 +262,25 @@ OPEN62541_LIB_DIR = $(OPEN62541)/lib
 OPEN62541_SHRLIB_DIR = $(OPEN62541_LIB_DIR)
 # How the Open62541 libraries were built
 OPEN62541_USE_CRYPTO = YES
+# Use libxml2 to read the server's type dictionaries
+# (required for structure and enum support)
 OPEN62541_USE_XMLPARSER = YES
 ```
+
+`OPEN62541_USE_CRYPTO` enables OPC UA security
+and requires an open62541 library built with encryption support
+(`UA_ENABLE_ENCRYPTION=OPENSSL`, see above).
+
+`OPEN62541_USE_XMLPARSER` enables reading the type dictionaries
+from the server using libxml2.
+This is needed to use custom (server-defined) structured data types
+and enumerations
+(e.g. setting the state strings of mbbi/mbbo records from the enum choices),
+as well as for the `opcuaShowTypes` iocsh command.
+It also requires an open62541 library built with
+`UA_ENABLE_TYPEDESCRIPTION=ON` (the default).
+Without the XML parser, the libxml2 dependency is not needed,
+but server-defined structures and enumerations can not be used.
 
 See [Deployment Modes](deployment-modes) for details and recommendations
 on which mode to choose for your platform and situation.
@@ -256,14 +301,16 @@ must use Windows "short names" where needed, e.g.
 OPEN62541 = C:/PROGRA~2/open62541-1.3.6-MinGW/
 ```
 
-If you're using MSYS2/MinGW64,
-you need to set the location of the MinGW64 installation
+If you're using MSYS2/MinGW,
+you need to set the location of the MSYS2 environment
 in a CONFIG_SITE file, e.g.
 
 ```makefile
-# Location of MSYS2/MinGW64
-MSYSTEM_PREFIX = C:/msys64/mingw64
+# Location of the MSYS2 environment (UCRT64)
+MSYSTEM_PREFIX = C:/msys64/ucrt64
 ```
+
+(For the older `MINGW64` environment, that would be `C:/msys64/mingw64`.)
 
 When using MSVC,
 you need to add the settings for the dependencies
@@ -310,6 +357,11 @@ consider linking your IOCs statically.
   that exceed these limits.
   It prints an error message when it loads the type dictionary,
   and records that use these types will not work.
+
+* **open62541 v1.3 does not build with OpenSSL 4.**
+  Use OpenSSL 3 (or older) when building the v1.3 series
+  with encryption support,
+  or switch to v1.4 or v1.5.
 
 * **No X.509 user authentication with open62541 v1.3 and older.**
   With open62541 versions up to and including v1.3,
