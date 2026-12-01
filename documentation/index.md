@@ -93,6 +93,7 @@ explanation/security_concepts.md
 :maxdepth: 2
 :caption: Miscellanea
 
+release_notes.md
 credits.md
 license.md
 :::
