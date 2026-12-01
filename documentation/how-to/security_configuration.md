@@ -102,6 +102,15 @@ key=<private key file>
 pass=<password> (optional, if private key is protected)
 ```
 
+:::{note}
+With the open62541 client library,
+authentication using a Certificate Identity Token
+needs open62541 v1.4 or newer
+(see [Known issues](known-issues-open62541)).
+The client (application instance) certificate
+and message security work with all supported versions.
+:::
+
 ## Managing Certificates
 
 The `openssl` command line utility can be used
@@ -155,9 +164,35 @@ giving your certificate/key pair the following properties:
   what the Device Support module sets as its application URI.
   Alternatively, a numerical `IP Address` tag can be used instead of `DNS`.
 
+A graphical tool like [XCA](https://hohnstaedt.de/xca/)
+is a convenient way to create and manage certificates.
+
 A simple client certificate/key pair can also be created
 using the `openssl` command line utility, e.g.:
 
 ```bash
-openssl req -x509 -newkey rsa:2048 -keyout private_key.pem -out cert.pem -sha256 -days 365 -nodes -addext "subjectAltName=URI:urn:<IOC>@<HOST>:EPICS:IOC,IP:<IP>"
+openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes \
+  -keyout private_key.pem -out cert.pem \
+  -subj "/CN=<HOST>" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign" \
+  -addext "extendedKeyUsage=critical,serverAuth,clientAuth" \
+  -addext "subjectAltName=URI:urn:<IOC>@<HOST>:EPICS:IOC,DNS:<HOST>"
+```
+
+Adjust the subject (`-subj`) to match your situation.
+
+:::{caution}
+Set all extensions explicitly, as shown above.
+Without them, the result depends on the local openssl configuration:
+typically, the certificate is marked as a CA certificate (`CA:TRUE`)
+and has no key usage settings,
+which OPC UA servers may reject.
+:::
+
+Check the certificate before using it
+(see the `X509v3 extensions` section of the output):
+
+```bash
+openssl x509 -in cert.pem -noout -text
 ```
