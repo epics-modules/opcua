@@ -175,7 +175,8 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes \
   -keyout private_key.pem -out cert.pem \
   -subj "/CN=<HOST>" \
   -addext "basicConstraints=critical,CA:FALSE" \
-  -addext "keyUsage=critical,digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment,keyCertSign" \
+  -addext "keyUsage=critical,digitalSignature,nonRepudiation,\
+    keyEncipherment,dataEncipherment,keyCertSign" \
   -addext "extendedKeyUsage=critical,serverAuth,clientAuth" \
   -addext "subjectAltName=URI:urn:<IOC>@<HOST>:EPICS:IOC,DNS:<HOST>"
 ```
