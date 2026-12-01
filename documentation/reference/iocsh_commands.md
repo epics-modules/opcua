@@ -295,6 +295,59 @@ below the one that the pattern matched:
 
 On a session, items that are not monitored (not in any subscription)
 are listed below a `subscription=[none]` line.
+An item that is shared by several records is shown only once.
+
+#### Reading the output
+
+Each object is printed as one line of `name=value` pairs.
+Where a value is negotiated with the server,
+the line shows the actual (revised) value,
+followed by the requested (configured) value in parentheses,
+e.g. `interval=1000(500)`.
+A `?` means that the actual value is not known
+(e.g., the session is not connected).
+
+Session line (selection):
+
+* `url`, `sec-mode`, `sec-policy`:
+  server URL, actual (and requested) security mode and policy.
+* connection state:
+  `status` (UA SDK) or
+  `connect status`, `sessionState`, `channelState` (open62541).
+* `batch` (UA SDK) or `batch r/w` (open62541):
+  maximum number of nodes per service call
+  as announced by the server (and as configured).
+* `items`, `registered`, `subscriptions`:
+  number of items, of items registered with the server, and of subscriptions.
+* `reader`, `writer`:
+  batcher settings `<nodes-max>/<timeout-min>-<timeout-max>ms`.
+
+Subscription line (selection):
+
+* `interval`, `prio`:
+  actual (and requested) publishing interval and priority.
+* `enable`:
+  publishing state on the server (`y`/`n`, `?` if not created on the server),
+  followed by the state requested by the IOC (`Y`/`N`).
+
+Item line (selection):
+
+* `ns=...;i=...`/`ns=...;s=...`:
+  the node ID; a mapped namespace index is shown as `<server>(<local>)`.
+* `record`, `context`:
+  the record and `<subscription>@<session>` of the item.
+* `state`, `status`:
+  connection state of the record connector
+  and the last OPC UA status code received.
+* `sampling`, `qsize`:
+  actual (and requested) sampling interval and server-side queue size.
+* `deadband`, `cqsize`, `discard`, `timestamp`, `bini`, `output`, `monitor`:
+  the link options.
+* `registered`:
+  the registered node ID or `-` (and whether registering was requested).
+* `dataNodes`, `dataLeafs`:
+  number of structure nodes and leaf elements of a structured item
+  (not shown for scalars and arrays).
 
 ### Command `opcuaShowTypes`
 
@@ -314,3 +367,32 @@ opcuaShowTypes <pattern>, [<verbosity>]
 This is supported by the open62541 client library only
 (which needs to be built with XML parser support).
 The UA SDK client library does not provide an API to list the type definitions.
+
+## Deprecated Commands
+
+The following commands are still available
+(most of them print a deprecation warning when used),
+but will be removed with release 1.0.
+Please update your startup scripts.
+
+:::{list-table}
+:header-rows: 1
+
+* - Deprecated
+  - Replacement
+* - `opcuaCreateSession`
+  - `opcuaSession`
+* - `opcuaCreateSubscription`
+  - `opcuaSubscription`
+* - `opcuaSetOption <session> <name> <value>`
+  - `opcuaOptions <session> <name>=<value>`
+* - `opcuaDebugSession <session> <level>`
+  - `opcuaOptions <session> debug=<level>`
+* - `opcuaDebugSubscription <subscription> <level>`
+  - `opcuaOptions <subscription> debug=<level>`
+* - `opcuaShowSession`, `opcuaShowSubscription`, `opcuaShowData`
+  - `opcuaShow`
+:::
+
+The session option `batch-nodes` is deprecated as well;
+use `nodes-max` instead.
