@@ -1,18 +1,28 @@
 (build-open62541)=
 # *Option A:* open62541 Client SDK
 
-The open62541 Client SDK option was added later, in 2024.
-The client library is not as complete and robust as the UASDK,
-we have seen the API change over recent years.
-
-However, as the open62541 project is getting more mature and stable,
-an increasing number of Device Support users have switched to this option.
+The open62541 Client SDK option was added later
+(first released in 2024).
+open62541 is a free open-source project.
+Its client library is not as complete as the UASDK,
+and its API has changed between release series -
+the Device Support handles these differences
+for all supported series (see below).
 
 ## Status
 
-Despite of being relatively new,
-this option is gaining popularity
-and getting more and more hours of production use.
+This option has become a full alternative to the UASDK option.
+An increasing number of Device Support users have switched to it,
+and it is getting more and more hours of production use.
+
+All supported open62541 release series
+are built and tested by the continuous integration
+(on Linux and Windows, see below),
+including the end-to-end test suite
+that checks connection handling, data access and OPC UA security
+against a test server.
+Limitations of this option are listed under
+[Known issues](known-issues-open62541) below.
 
 Please contact the authors
 [Dirk Zimoch](mailto:dirk.zimoch@psi.ch) and
@@ -345,6 +355,7 @@ consider linking your IOCs statically.
 (Note that static builds are not available when using the evaluation bundles.)
 :::
 
+(known-issues-open62541)=
 ## Known issues
 
 * **Limits for structured data types.**

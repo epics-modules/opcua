@@ -24,6 +24,26 @@ using default subdirectories:
 In the fully detailed form (using four arguments),
 the four locations are specified separately.
 
+The certificate store is (re-)loaded on every connection attempt.
+Changes to its contents
+(e.g., trusting a new server certificate or updating a revocation list)
+are effective at the next connect or reconnect of a session,
+without restarting the IOC.
+
+:::{note}
+With the open62541 client library,
+the Device Support reads all files from the four locations
+(certificates with `.der` or `.pem` extension,
+revocation lists with `.crl`, `.der` or `.pem` extension)
+and passes their contents to the library.
+With open62541 v1.5 and newer,
+they are passed as an OPC UA trust list
+(trusted certificates, trusted revocation lists,
+issuer certificates, issuer revocation lists).
+With older versions,
+the revocation lists from both locations are combined into a single list.
+:::
+
 ## Client Certificate (Client Authentication)
 
 The iocShell command `opcuaClientCertificate`
