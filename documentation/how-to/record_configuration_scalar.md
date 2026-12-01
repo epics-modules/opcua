@@ -68,6 +68,7 @@ the record's `TSE` field must be set to `-2`.
 :::
 
 (record-configuration-enums)=
+
 ## Enumerations (mbbi/mbbo)
 
 When an `mbbi` or `mbbo` record is connected to
