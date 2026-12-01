@@ -67,6 +67,7 @@ To allow the Device Support to set the timestamp of a record,
 the record's `TSE` field must be set to `-2`.
 :::
 
+(record-configuration-enums)=
 ## Enumerations (mbbi/mbbo)
 
 When an `mbbi` or `mbbo` record is connected to

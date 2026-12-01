@@ -1,3 +1,5 @@
+<!-- markdownlint-disable MD043 -->
+
 # Release Notes
 
 ## Release 0.12.0 (unreleased - draft)
@@ -10,7 +12,8 @@ and a large number of fixes, most of them in the OPC UA security area.
 
 - open62541: support for the v1.4 and v1.5 release series
   (v1.2 and v1.3 are still supported).
-- New end-to-end test suite (Python/pytest, with an `asyncua` based test server):
+- New end-to-end test suite
+  (Python/pytest, with an `asyncua` based test server):
   connection handling, reading and writing of all supported data types,
   arrays, timestamps, BINI behavior, negative tests,
   and OPC UA security (message security modes and policies,
@@ -26,7 +29,8 @@ and a large number of fixes, most of them in the OPC UA security area.
   - verbosity levels are consistent:
     each level adds one tier of objects below the matched one
   - items that are not monitored are shown below a `subscription=[none]` line
-  - open62541: custom data types moved from the session output to `opcuaShowTypes`
+  - open62541: custom data types moved from the session output
+    to `opcuaShowTypes`
   - items shared by several records are shown only once
   - item lines show the number of structure nodes and leafs
     of structured items
