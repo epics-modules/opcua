@@ -16,7 +16,7 @@ Several commands are available for inspecting the state of the module:
   Prints the custom data types that a session has read from the server
   (open62541 only).
 * `opcuaShowSecurity`:
-  Prints information about the IOCś security setup
+  Prints information about the IOC's security setup
   and discovered endpoints on the remote server.
 * `opcuaConnect` / `opcuaDisconnect`:
   Manually manage session connections.
@@ -29,6 +29,8 @@ opcuaShow OPC* 1
 
 shows all sessions matching `OPC*` and their subscriptions,
 `opcuaShow OPC* 2` adds the items.
+See the [iocShell Command Reference](iocsh-command-reference)
+for an explanation of the output.
 
 ## Session/Subscription Debugging
 
@@ -40,7 +42,7 @@ when the client handles things related to it.
 Example:
 
 ```
-opcuaOption OPC1 debug=5
+opcuaOptions OPC1 debug=5
 ```
 
 This option can be changed at runtime.
@@ -58,19 +60,6 @@ by setting the `TPRO` field to a value `>= 1`.
   `dbpf <RECORD_NAME>.TPRO 1`
 * In a shell:
   `caput <RECORD_NAME>.TPRO 1`
-
-## Adaptive Concurrency Monitoring
-
-:::{versionadded} 0.12
-Adaptive concurrency automatically throttles requests
-based on server response times.
-This allows the IOC to gracefully handle slow and fast servers,
-adapting automatically to the available bandwidth.
-
-If adaptive concurrency is enabled,
-you can monitor its state using `opcuaShow`.
-It will display current limits and performance metrics.
-:::
 
 ## Using UaExpert (External Tool)
 

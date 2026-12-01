@@ -68,6 +68,7 @@ of single scalar variables.
 * - `monitor`
   - `y`
   - Enable monitoring. For outputs, enables readback
+    [`y`/`n`; alias: `readback`]
 * - `timestamp`
   - `server`
   - Source of timestamp: `server`/`source`/`@<top_element>`
@@ -146,6 +147,7 @@ are accessed by other regular input/output records.
 * - `monitor`
   - `y`
   - Enable monitoring. For outputs, enables readback
+    [`y`/`n`; alias: `readback`]
 * - `timestamp`
   - `server`
   - Source of timestamp: `server`/`source`/`data`

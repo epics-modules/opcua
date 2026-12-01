@@ -56,6 +56,7 @@ for accessing individual single scalar variables on the OPC UA server.
 * - `monitor`
   - `y`
   - Enable monitoring. For outputs, enables readback
+    [`y`/`n`; alias: `readback`]
 * - `timestamp`
   - `server`
   - Source of timestamp: `server`/`source`
@@ -65,6 +66,35 @@ for accessing individual single scalar variables on the OPC UA server.
 To allow the Device Support to set the timestamp of a record,
 the record's `TSE` field must be set to `-2`.
 :::
+
+## Enumerations (mbbi/mbbo)
+
+When an `mbbi` or `mbbo` record is connected to
+an OPC UA variable of an enumeration data type
+and the record does not define any state values or strings
+(all `ZRVL`...`FFVL` and `ZRST`...`FFST` fields are empty),
+the Device Support reads the enumeration's choices from the server
+and uses them to set the record's state values and strings.
+This happens on the initial read after each (re)connect.
+
+* At most 16 choices are used (the number of states of the record types);
+  strings longer than the state string fields are truncated.
+* If the record defines any state values or strings,
+  these are used as they are and the server's choices are ignored.
+* With the open62541 client library,
+  this requires the module to be built with XML parser support
+  (`OPEN62541_USE_XMLPARSER = YES`).
+
+Example:
+
+```
+# Enumeration (states from the server)
+record(mbbi, "$(P)FOO:MODE") {
+    field(DTYP, "OPCUA")
+    field(INP, "@SLOW ns=3;s=\"FOO\".\"MODE\"")
+    field(SCAN, "I/O Intr")
+}
+```
 
 ## Example: Output Records with Monitor (Bidirectional Mode)
 
