@@ -30,6 +30,12 @@ on:
       - 'unitTestApp/src/open62541/*'
   workflow_dispatch:
 
+# Cancel a running build when a PR branch gets new commits
+# (other events get a unique group, so they are never cancelled or queued)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   SETUP_PATH: .ci-local:.ci
   MODULES: "gtest"
