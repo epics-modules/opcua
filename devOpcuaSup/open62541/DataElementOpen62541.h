@@ -176,7 +176,7 @@ protected:
     UA_Variant incomingData;                 /**< cache of latest incoming value */
     epicsMutex &outgoingLock;                /**< data lock for outgoing value */
     UA_Variant outgoingData;                 /**< cache of latest outgoing value */
-    bool isdirty;                            /**< outgoing value has been (or needs to be) updated */
+    bool isdirty = false;                    /**< outgoing value has been (or needs to be) updated */
 
     const UA_DataType *memberType = nullptr; /**< type of this element */
     UA_Boolean isArray = false;              /**< is this element an array? */

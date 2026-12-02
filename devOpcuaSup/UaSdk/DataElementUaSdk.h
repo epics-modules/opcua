@@ -175,7 +175,7 @@ protected:
     UaVariant incomingData;   /**< cache of latest incoming value */
     epicsMutex &outgoingLock; /**< data lock for outgoing value */
     UaVariant outgoingData;   /**< cache of latest outgoing value */
-    bool isdirty;             /**< outgoing value has been (or needs to be) updated */
+    bool isdirty = false;     /**< outgoing value has been (or needs to be) updated */
 };
 
 } // namespace DevOpcua
