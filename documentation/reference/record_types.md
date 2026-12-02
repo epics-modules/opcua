@@ -30,7 +30,8 @@ The states of `mbbi` / `mbbo` records can be read from the server
   Used for structured data *(added in v0.3.0)*.
 * `opcuaMethod`:
   Used for calling methods *(added in v0.12.0)*,
-  see [EPICS Records for Method Calls](../how-to/record_configuration_method.md).
+  see
+  [EPICS Records for Method Calls](../how-to/record_configuration_method.md).
 
 :::{note}
 An application that includes the module's `devOpcua.dbd` directly

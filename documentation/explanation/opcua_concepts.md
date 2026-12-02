@@ -141,6 +141,70 @@ which defines the rate at which the server checks the data source for changes.
 If the OPC UA server supports server-side queueing of data samples,
 the client can also specify for each monitored item the size of that queue.
 
+### Object
+
+An _Object_ is a node that groups other nodes into a meaningful unit,
+e.g., a pump, a valve or a drive.
+The nodes that belong to an object are its _components_
+(variables, other objects and methods, referenced through `HasComponent`)
+and its _properties_ (referenced through `HasProperty`).
+Objects are instances of _Object Types_,
+which define the components that each instance has.
+
+### Method
+
+A _Method_ is a node that represents a function provided by the server,
+similar to a member function of an object in a programming language.
+Methods are used for actions and commands that do not map well
+to writing individual variables,
+e.g., starting a sequence, acknowledging an alarm,
+or changing several related parameters in one consistent step.
+
+A method always belongs to an object.
+To call a method, a client uses the _Call_ service,
+giving both the NodeID of the object
+and the NodeID of the method.
+Usually, the method is a component of the object it is called on.
+A server can also use a single method node for several objects
+(e.g., a method defined once on the object type),
+in which case the object that the client names in the call
+determines which object the method acts on.
+
+A method call is a single request/response transaction:
+the client sends the values of the input arguments,
+the server executes the method
+and returns a status code and the values of the output arguments.
+Methods have no value of their own that could be read, written or monitored;
+every call is independent of the previous ones.
+A server may refuse to execute a method
+(e.g., if the user is not allowed to call it),
+or return a bad status code if it fails.
+The Call service can call several methods in one request.
+
+### Method Arguments
+
+A method has an ordered list of _input arguments_
+and an ordered list of _output arguments_.
+Each list can be empty.
+The server describes them in two properties of the method node,
+`InputArguments` and `OutputArguments`.
+Each of these holds an array of `Argument` structures with:
+
+* the name of the argument
+* its data type (a NodeID of a data type node,
+  e.g. `Double`, `String`, or a structured data type)
+* its value rank (scalar or array) and array dimensions
+* a description.
+
+In the Call service, the argument values are passed by position
+(in the order of their definition), not by name.
+The server returns a status code for each input argument,
+which tells the client which argument was rejected
+if the call fails because of invalid input.
+
+Like the values of variables,
+arguments can have basic, array or structured data types.
+
 ## The OPC UA Device Support
 
 EPICS applications run processes called IOCs,
@@ -191,6 +255,19 @@ EPICS output records refer to the opcuaMethodRecord
 and set the input arguments,
 EPICS input records refer to the opcuaMethodRecord
 and receive the output arguments.
+
+The records address the arguments by their names.
+After connecting, the Device Support reads the argument definitions
+from the method's `InputArguments` and `OutputArguments` properties
+and maps the names to the argument positions used in the Call service.
+The values of the input arguments are kept between calls,
+so that a call only needs the records for the changed arguments
+to be written first.
+The object that the method is called on
+is either configured explicitly or discovered automatically
+(the object that has the method as a component).
+See [EPICS Records for Method Calls](../how-to/record_configuration_method.md)
+for the configuration details.
 
 % external links
 

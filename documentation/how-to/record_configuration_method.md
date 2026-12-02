@@ -147,7 +147,8 @@ The arguments of the method are accessed by regular records:
 
 ### INP/OUT Link Field Format for Arguments
 
-`@<opcuaMethod_record_name> element=<argument_name>[.<element>...] [<option>=<value>...]`
+`@<opcuaMethod_record_name> element=<argument_name>[.<element>...]
+[<option>=<value>...]`
 
 * `<opcuaMethod_record_name>`:
   The name of the `opcuaMethod` record.
