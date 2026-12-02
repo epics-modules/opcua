@@ -42,6 +42,25 @@ public:
     static Item * newItem(const linkInfo &info);
 
     /**
+     * @brief Factory method to dynamically create a method Item of the specific implementation.
+     *
+     * A method item represents an OPC UA method (opcuaMethod record).
+     * Its input arguments and output arguments are held in two separate
+     * data element trees, with the argument names as top level element names.
+     *
+     * @param info  linkinfo data of the parsed record link
+     * @return  pointer to the Item base class of the created object
+     */
+    static Item * newMethod(const linkInfo &info);
+
+    /**
+     * @brief Schedule a method call (using the Call service).
+     *
+     * Only implemented for method items, a no-op for all other items.
+     */
+    virtual void requestCall() {}
+
+    /**
      * @brief Schedule a read request (using beginRead service).
      */
     virtual void requestRead() = 0;

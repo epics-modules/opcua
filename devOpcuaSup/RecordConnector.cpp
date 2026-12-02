@@ -240,6 +240,7 @@ RecordConnector::glob(const std::string &pattern)
         status = dbFirstRecord(&entry);
         while (!status) {
             if (!(dbFindField(&entry, "RTYP") || strcmp(dbGetString(&entry), "opcuaItem"))
+                || !(dbFindField(&entry, "RTYP") || strcmp(dbGetString(&entry), "opcuaMethod"))
                 || !(dbFindField(&entry, "DTYP") || dbGetString(&entry) == nullptr
                      || strcmp(dbGetString(&entry), "OPCUA"))) {
                 char *pname = dbGetRecordName(&entry);

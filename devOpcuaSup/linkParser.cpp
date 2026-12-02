@@ -186,6 +186,7 @@ parseLink (dbCommon *prec, const DBEntry &ent)
 
     pinfo->isOutput = ent.isOutput();
     pinfo->isItemRecord = ent.isItemRecord();
+    pinfo->isMethodRecord = ent.isMethodRecord();
     pinfo->clientQueueSize = 0;
 
     if (debug > 4)
@@ -319,17 +320,22 @@ parseLink (dbCommon *prec, const DBEntry &ent)
             dbFinishEntry(&entry);
             throw std::runtime_error(SB() << "unknown subscription/session/opcuaItemRecord '" << name << "'");
         }
+        if (pinfo->isMethodRecord) {
+            dbFinishEntry(&entry);
+            throw std::runtime_error(SB() << "unknown subscription/session '" << name << "'");
+        }
         if (dbFindField(&entry, "RTYP")
-                || strcmp(dbGetString(&entry), "opcuaItem")) {
+                || (strcmp(dbGetString(&entry), "opcuaItem")
+                    && strcmp(dbGetString(&entry), "opcuaMethod"))) {
             dbFinishEntry(&entry);
             throw std::runtime_error(SB() << "record '"
-                                     << name << "' is not of type opcuaItem");
+                                     << name << "' is not of type opcuaItem or opcuaMethod");
         }
         pinfo->linkedToItem = false;
         RecordConnector *pconnector = static_cast<RecordConnector *>(static_cast<dbCommon *>(entry.precnode->precord)->dpvt);
         if (!pconnector) {
             dbFinishEntry(&entry);
-            throw std::runtime_error(SB() << "opcuaItemRecord '"
+            throw std::runtime_error(SB() << "record '"
                                      << name << "' was not initialized correctly");
         }
         pinfo->item = pconnector->pitem;
@@ -364,8 +370,32 @@ parseLink (dbCommon *prec, const DBEntry &ent)
             std::cerr << prec->name << " opt '" << optname << "'='" << optval << "'" << std::endl;
         }
 
+        // Options that are not valid for an opcuaMethod record
+        if (pinfo->isMethodRecord
+                && (optname == "sampling" || optname == "deadband" || optname == "qsize"
+                    || optname == "cqsize" || optname == "discard" || optname == "register"
+                    || optname == "monitor" || optname == "readback" || optname == "element"
+                    || optname == "bini")) {
+            throw std::runtime_error(SB() << "option '" << optname << "' is not valid for an opcuaMethod record");
+        }
+
+        // Method object node related options
+        if (pinfo->isMethodRecord && optname == "objns") {
+            if (epicsParseUInt16(optval.c_str(), &pinfo->objectNamespaceIndex, 0, nullptr))
+                throw std::runtime_error(SB() << "error converting '" << optval << "' to UInt16");
+            pinfo->objectNamespaceIsSet = true;
+        } else if (pinfo->isMethodRecord && optname == "objs") {
+            pinfo->objectIdentifierString = optval;
+            pinfo->objectIdentifierIsNumeric = false;
+            pinfo->hasObjectId = true;
+        } else if (pinfo->isMethodRecord && optname == "obji") {
+            if (epicsParseUInt32(optval.c_str(), &pinfo->objectIdentifierNumber, 0, nullptr))
+                throw std::runtime_error(SB() << "error converting '" << optval << "' to UInt32");
+            pinfo->objectIdentifierIsNumeric = true;
+            pinfo->hasObjectId = true;
+
         // Item/node related options
-        if (pinfo->linkedToItem && optname == "ns") {
+        } else if (pinfo->linkedToItem && optname == "ns") {
             if (epicsParseUInt16(optval.c_str(), &pinfo->namespaceIndex, 0, nullptr))
                 throw std::runtime_error(SB() << "error converting '" << optval << "' to UInt16");
         } else if (pinfo->linkedToItem && optname == "s") {
@@ -416,7 +446,8 @@ parseLink (dbCommon *prec, const DBEntry &ent)
                 pinfo->timestamp = LinkOptionTimestamp::server;
             else if (optval == linkOptionTimestampString(LinkOptionTimestamp::source))
                 pinfo->timestamp = LinkOptionTimestamp::source;
-            else if (!pinfo->isItemRecord && optval == linkOptionTimestampString(LinkOptionTimestamp::data))
+            else if (!pinfo->isItemRecord && !pinfo->isMethodRecord
+                     && optval == linkOptionTimestampString(LinkOptionTimestamp::data))
                 pinfo->timestamp = LinkOptionTimestamp::data;
             else if (pinfo->isItemRecord && optval[0] == '@') {
                 pinfo->timestamp = LinkOptionTimestamp::data;
@@ -497,7 +528,22 @@ parseLink (dbCommon *prec, const DBEntry &ent)
                   << std::endl;
     }
 
+    // method records and records linked to method records are not monitored
+    bool linkedToMethod = !pinfo->linkedToItem && pinfo->item->linkinfo.isMethodRecord;
+    if (pinfo->isMethodRecord || linkedToMethod)
+        pinfo->monitor = false;
+
     // consistency checks
+    if (pinfo->isMethodRecord && pinfo->objectNamespaceIsSet && !pinfo->hasObjectId)
+        throw std::runtime_error(SB() << "option 'objns' requires 'objs' or 'obji'");
+    if (pinfo->isMethodRecord && !pinfo->objectNamespaceIsSet)
+        pinfo->objectNamespaceIndex = pinfo->namespaceIndex;
+    if (linkedToMethod && pinfo->elementPath.empty())
+        throw std::runtime_error(SB() << "link to opcuaMethodRecord "
+                                 << pinfo->item->recConnector->getRecordName()
+                                 << " requires an element (argument name)");
+    if (linkedToMethod && pinfo->timestamp == LinkOptionTimestamp::data)
+        throw std::runtime_error(SB() << "timestamp=data is not valid for method arguments");
     if (pinfo->monitor && pinfo->linkedToItem && !pinfo->subscription.length())
         throw std::runtime_error(SB() << "monitor=y requires link to a subscription");
     if (pinfo->monitor && !pinfo->linkedToItem && !pinfo->item->linkinfo.monitor)

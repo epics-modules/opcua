@@ -62,13 +62,17 @@ ItemUaSdk::ItemUaSdk (const linkInfo &info)
     } else {
         session = SessionUaSdk::find(linkinfo.session);
     }
-    session->addItemUaSdk(this);
+    // method items are managed separately by the session
+    if (!linkinfo.isMethodRecord)
+        session->addItemUaSdk(this);
 }
 
 ItemUaSdk::~ItemUaSdk ()
 {
-    subscription->removeItemUaSdk(this);
-    session->removeItemUaSdk(this);
+    if (subscription)
+        subscription->removeItemUaSdk(this);
+    if (!linkinfo.isMethodRecord)
+        session->removeItemUaSdk(this);
 }
 
 void
@@ -218,7 +222,7 @@ ItemUaSdk::setIncomingEvent (const ProcessReason reason)
         pd->setIncomingEvent(reason);
     }
 
-    if (linkinfo.isItemRecord)
+    if (hasItemRecord())
         recConnector->requestRecordProcessing(reason);
 }
 
@@ -228,14 +232,14 @@ ItemUaSdk::setState (const ConnectionStatus state)
     if (auto pd = dataTree.root().lock()) {
         pd->setState(state);
     }
-    if (linkinfo.isItemRecord)
+    if (hasItemRecord())
         recConnector->setState(state);
 }
 
 void
 ItemUaSdk::markAsDirty ()
 {
-    if (recConnector->plinkinfo->isItemRecord) {
+    if (hasItemRecord()) {
         Guard G(dataTreeWriteLock);
         if (!dataTreeDirty) {
             dataTreeDirty = true;

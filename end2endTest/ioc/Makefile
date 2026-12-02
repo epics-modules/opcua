@@ -15,6 +15,7 @@ opcuaTestIoc_DBD += base.dbd
 # OPC UA
 opcuaTestIoc_DBD += menuDefAction.dbd
 opcuaTestIoc_DBD += opcuaItemRecord.dbd
+opcuaTestIoc_DBD += opcuaMethodRecord.dbd
 opcuaTestIoc_DBD += devOpcua.dbd
 
 opcuaTestIoc_SRCS += opcuaTestIoc_registerRecordDeviceDriver.cpp

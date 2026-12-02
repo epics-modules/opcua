@@ -53,7 +53,20 @@ public:
     virtual void clearOutgoingData() override;
     virtual void requestRecordProcessing(const ProcessReason reason) const override;
 
+    virtual void setArguments(const std::vector<std::string> &names,
+                              const std::vector<UaNodeId> &dataTypes) override
+    {
+        argumentNames = names;
+        argumentTypes = dataTypes;
+        elementMap.clear();
+        mapped = false;
+    }
+
 private:
+    void createArgumentMap();
+    void setIncomingArguments(const UaVariant &value, ProcessReason reason);
+    bool updateOutgoingArguments();
+
     virtual bool isDirty() const override { return true; }
     virtual void markAsDirty() override {}
 
@@ -159,6 +172,8 @@ private:
     std::vector<bool> nestedStructure;                             /**< member is a (scalar, non-union) structure */
     std::vector<OpcUa_BuiltInType> simpleType; /**< type of a member that is read directly (or OpcUaType_Null) */
     std::vector<std::weak_ptr<DataElementUaSdk>> memberElements; /**< child element per member (if any) */
+    std::vector<std::string> argumentNames;  /**< names of method arguments (if argument list) */
+    std::vector<UaNodeId> argumentTypes;     /**< data types of method arguments (if argument list) */
     int timesrc;
     bool timesrcResolved = false;
     bool mapped;

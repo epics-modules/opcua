@@ -43,6 +43,7 @@ opc.tcp://localhost:4840
 ```
 
 The server provides variables covering the supported scalar OPC UA types, arrays, timestamps, monitoring, BINI behaviour, writable and read-only nodes, and negative test cases.
+It also provides methods (on the object `Methods`) with scalar, string, array and structured arguments, without input or output arguments, and a method that returns a bad status.
 
 For the security tests (`test_security.py`), the server is started with a security configuration
 (see `ServerSecurity` in `opcua_test_server.py`):
@@ -79,6 +80,11 @@ The tests cover:
 * BINI read, write and ignore behaviour
 * Invalid NodeIds and datatype mismatches
 * Performance and repeated access
+* Method calls (`opcuaMethod` record, records in `ioc/test_methods.db`):
+  scalar, string, array and structured arguments, multiple output arguments,
+  methods without input or output arguments, argument values kept between calls,
+  call-on-change, explicitly configured object, failing calls, unknown methods,
+  configuration errors, and calls after a reconnect
 * OPC UA security (`test_security.py`):
   * Message security modes `Sign` and `SignAndEncrypt` with different security policies,
     `best` mode, reconnect of a secure session

@@ -73,7 +73,7 @@ DataElementUaSdkLeaf::addElementToTree(ItemUaSdk *item,
         name = elementPath.back();
 
     auto leaf = std::make_shared<DataElementUaSdkLeaf>(name, item, pconnector);
-    item->dataTree.addLeaf(leaf, elementPath, item);
+    item->elementTree(pconnector).addLeaf(leaf, elementPath, item);
     // reference from connector after adding to the tree worked
     pconnector->setDataElement(leaf);
     leaf->pconnector = pconnector;
@@ -147,6 +147,9 @@ DataElementUaSdkLeaf::setIncomingMissing (const UaVariant &value, ProcessReason 
 bool
 DataElementUaSdkLeaf::acceptsIncomingData (ProcessReason reason) const
 {
+    // Reason 'none' only updates the cached value (e.g. method argument templates)
+    if (reason == ProcessReason::none)
+        return false;
     const ConnectionStatus state = pconnector->state();
     return (state == ConnectionStatus::initialRead
             && (reason == ProcessReason::readComplete || reason == ProcessReason::readFailure))

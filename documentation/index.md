@@ -66,6 +66,7 @@ how-to/debugging.md
 how-to/plc_configuration.md
 how-to/record_configuration_scalar.md
 how-to/record_configuration_structure.md
+how-to/record_configuration_method.md
 how-to/security_configuration.md
 :::
 

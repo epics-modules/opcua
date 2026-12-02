@@ -31,6 +31,7 @@
 #include "DataElement.h"
 #include "Item.h"
 #include "opcuaItemRecord.h"
+#include "opcuaMethodRecord.h"
 
 namespace DevOpcua {
 
@@ -100,6 +101,7 @@ public:
     void requestRecordProcessing(const ProcessReason reason);
     void requestOpcuaRead() { pitem->requestRead(); }
     void requestOpcuaWrite() { pitem->requestWrite(); }
+    void requestOpcuaCall() { pitem->requestCall(); }
 
     const char *getRecordName() const { return prec->name; }
     const char *getRecordType() const { return prec->rdes->name; }
@@ -110,6 +112,8 @@ public:
     {
         if (plinkinfo->isItemRecord)
             return static_cast<menuWoc>(reinterpret_cast<opcuaItemRecord *>(prec)->woc);
+        else if (plinkinfo->isMethodRecord)
+            return static_cast<menuWoc>(reinterpret_cast<opcuaMethodRecord *>(prec)->woc);
         else
             return static_cast<menuWoc>(0);
     }

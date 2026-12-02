@@ -181,6 +181,17 @@ The single element data records refer to the opcuaItemRecord
 and specify the address of the strcuture element they connect to
 as well as data element level options.
 
+### Calling Methods
+
+An OPC UA method is represented by an instance
+of the special opcuaMethodRecord type.
+Processing that record calls the method on the server.
+The arguments of the method are accessed like the elements of a structure:
+EPICS output records refer to the opcuaMethodRecord
+and set the input arguments,
+EPICS input records refer to the opcuaMethodRecord
+and receive the output arguments.
+
 % external links
 
 [epics-intro]: https://docs.epics-controls.org/en/latest/guides/EPICS_Intro.html

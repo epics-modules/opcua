@@ -12,6 +12,9 @@ and a large number of fixes, most of them in the OPC UA security area.
 
 - The `cqsize` and `discard` link options can be used for records
   linked to structure elements, setting their client-side queue.
+- Support for calling OPC UA methods through the new `opcuaMethod` record type.
+  The input and output arguments of a method are accessed through regular records,
+  like the elements of a structure (also supporting structured arguments).
 - open62541: support for the v1.4 and v1.5 release series
   (v1.2 and v1.3 are still supported).
 - New end-to-end test suite
@@ -104,6 +107,8 @@ and a large number of fixes, most of them in the OPC UA security area.
 
 ### Notes for Updating
 
+- Applications that include `devOpcua.dbd` directly (instead of `opcua.dbd`)
+  need to include the new `opcuaMethodRecord.dbd` as well.
 - `opcuaShow` output and verbosity levels have changed.
   Check any scripts that parse its output.
 - open62541 v1.3 does not build with OpenSSL 4.

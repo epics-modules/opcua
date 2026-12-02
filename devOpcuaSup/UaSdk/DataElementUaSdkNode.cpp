@@ -455,6 +455,93 @@ DataElementUaSdkNode::createMap (const UaQualifiedName &)
 }
 
 void
+DataElementUaSdkNode::createArgumentMap ()
+{
+    for (const auto &it : elements) {
+        auto pelem = it.lock();
+        bool found = false;
+        for (size_t i = 0; i < argumentNames.size(); i++) {
+            if (pelem->name == argumentNames[i]) {
+                elementMap.insert({static_cast<int>(i), it});
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            errlogPrintf("%s: method argument %s not found\n",
+                         pitem->recConnector->getRecordName(),
+                         pelem->name.c_str());
+    }
+    if (debug() >= 5)
+        std::cout << " ** " << elementMap.size() << "/" << elements.size()
+                  << " child elements mapped to an argument list of "
+                  << argumentNames.size() << " arguments" << std::endl;
+    mapped = true;
+}
+
+void
+DataElementUaSdkNode::setIncomingArguments (const UaVariant &value, ProcessReason reason)
+{
+    if (!mapped)
+        createArgumentMap();
+
+    UaVariantArray args;
+    value.toVariantArray(args);
+    for (const auto &it : elements) {
+        auto pelem = it.lock();
+        bool done = false;
+        for (const auto &m : elementMap) {
+            if (m.second.lock() == pelem) {
+                if (static_cast<OpcUa_UInt32>(m.first) < args.length()) {
+                    const UaNodeId *typeId = static_cast<size_t>(m.first) < argumentTypes.size()
+                                                 ? &argumentTypes[m.first]
+                                                 : nullptr;
+                    pelem->setIncomingData(UaVariant(args[m.first]), reason, nullptr, typeId);
+                    done = true;
+                }
+                break;
+            }
+        }
+        if (!done)
+            pelem->setIncomingData(UaVariant(),
+                                   reason == ProcessReason::none ? reason : ProcessReason::readFailure);
+    }
+}
+
+bool
+DataElementUaSdkNode::updateOutgoingArguments ()
+{
+    if (!mapped)
+        createArgumentMap();
+
+    bool isdirty = false;
+    UaVariantArray args;
+    outgoingData.toVariantArray(args);
+    for (const auto &it : elementMap) {
+        auto pelem = it.second.lock();
+        if (static_cast<OpcUa_UInt32>(it.first) >= args.length())
+            continue;
+        bool updated = false;
+        {
+            Guard G(pelem->outgoingLock);
+            if (pelem->isDirty()) {
+                OpcUa_Variant_Clear(&args[it.first]);
+                pelem->getOutgoingData().copyTo(&args[it.first]);
+                pelem->isdirty = false;
+                isdirty = true;
+                updated = true;
+            }
+        }
+        if (debug() >= 4)
+            std::cout << "Data from argument element " << pelem->name
+                      << (updated ? " inserted into argument list" : " ignored (not dirty)") << std::endl;
+    }
+    if (isdirty)
+        outgoingData.setVariantArray(args);
+    return isdirty;
+}
+
+void
 DataElementUaSdkNode::setIncomingData (const UaVariant &value,
                                        ProcessReason reason,
                                        const std::string *timefrom,
@@ -482,6 +569,17 @@ DataElementUaSdkNode::collectIncomingData (const UaVariant &value,
                                            UpdateSink &pending)
 {
     switch (value.type()) {
+    case OpcUaType_Variant: {
+        if (value.isArray()) {
+            setIncomingArguments(value, reason);
+        } else {
+            errlogPrintf("%s: %s is no structured data but a scalar %s\n",
+                         pitem->recConnector->getRecordName(),
+                         name.c_str(),
+                         variantTypeString(value.type()));
+        }
+        break;
+    }
     case OpcUaType_ExtensionObject: {
         UaExtensionObject extensionObject;
         value.toExtensionObject(extensionObject);
@@ -841,6 +939,11 @@ DataElementUaSdkNode::buildOutgoingData (const UaVariant &current, const UaStruc
     outgoingData = current;
     bool isdirty = false;
     switch (outgoingData.type()) {
+    case OpcUaType_Variant: {
+        if (outgoingData.isArray())
+            isdirty = updateOutgoingArguments();
+        break;
+    }
     case OpcUaType_ExtensionObject: {
         UaExtensionObject extensionObject;
         outgoingData.toExtensionObject(extensionObject);

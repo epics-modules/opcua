@@ -13,6 +13,7 @@
 
 #define epicsExportSharedSymbols
 #include "SessionOpen62541.h"
+#include "MethodOpen62541.h"
 #include "SubscriptionOpen62541.h"
 #include "DataElementOpen62541.h"
 #include "linkParser.h"
@@ -398,6 +399,14 @@ struct ReadRequest {
     bool initialRead = false;  // part of the initial read after (re)connect
 };
 
+// Cargo structure and batcher for method call requests
+struct CallRequest {
+    MethodOpen62541 *method = nullptr;
+    UA_Variant *inputArguments = nullptr;
+    size_t noOfInputArguments = 0;
+    ~CallRequest() { UA_Array_delete(inputArguments, noOfInputArguments, &UA_TYPES[UA_TYPES_VARIANT]); }
+};
+
 static
 void session_open62541_ihooks_register (void*)
 {
@@ -438,6 +447,7 @@ SessionOpen62541::SessionOpen62541 (const std::string &name,
     , readNodesMax(0)
     , readTimeoutMin(0)
     , readTimeoutMax(0)
+    , caller("OPCcl-" + name, *this)
     , client(nullptr)
     , channelState(UA_SECURECHANNELSTATE_CLOSED)
     , sessionState(UA_SESSIONSTATE_CLOSED)
@@ -445,6 +455,7 @@ SessionOpen62541::SessionOpen62541 (const std::string &name,
     , needsInit(false)
     , MaxNodesPerRead(0)
     , MaxNodesPerWrite(0)
+    , MaxNodesPerMethodCall(0)
     , workerThread(nullptr)
     , initialReadsPending(0)
     , monitoredItemsPending(false)
@@ -1068,6 +1079,100 @@ SessionOpen62541::processRequests (std::vector<std::shared_ptr<WriteRequest>> &b
 }
 
 void
+SessionOpen62541::requestCall (MethodOpen62541 &method)
+{
+    if (isShuttingDown())
+        return;
+
+    auto cargo = std::make_shared<CallRequest>();
+    cargo->method = &method;
+    method.copyAndClearInputArguments(cargo->inputArguments, cargo->noOfInputArguments);
+    caller.pushRequest(cargo, method.recConnector->getRecordPriority());
+}
+
+// Low level method caller function called by the RequestQueueBatcher
+void
+SessionOpen62541::processRequests (std::vector<std::shared_ptr<CallRequest>> &batch)
+{
+    if (!isConnected() || isShuttingDown())
+        return;
+
+    UA_StatusCode status;
+    std::unique_ptr<std::vector<ItemOpen62541 *>> methodsToCall(new std::vector<ItemOpen62541 *>);
+    UA_UInt32 id = getTransactionId();
+    UA_CallRequest request;
+
+    UA_CallRequest_init(&request);
+    request.methodsToCall = static_cast<UA_CallMethodRequest *>(
+        UA_Array_new(batch.size(), &UA_TYPES[UA_TYPES_CALLMETHODREQUEST]));
+    request.methodsToCallSize = batch.size();
+
+    UA_UInt32 i = 0;
+    for (auto c : batch) {
+        UA_CallMethodRequest &m = request.methodsToCall[i];
+        UA_NodeId_copy(&c->method->getObjectId(), &m.objectId);
+        UA_NodeId_copy(&c->method->getNodeId(), &m.methodId);
+        // move the arguments into the request
+        m.inputArguments = c->inputArguments;
+        m.inputArgumentsSize = c->noOfInputArguments;
+        c->inputArguments = nullptr;
+        c->noOfInputArguments = 0;
+        methodsToCall->push_back(c->method);
+        i++;
+    }
+
+    {
+        Guard G(clientlock);
+        if (isConnected()) { // may have disconnected while we waited
+            status = __UA_Client_AsyncService(client, &request, &UA_TYPES[UA_TYPES_CALLREQUEST],
+                [] (UA_Client *client,
+                    void *userdata,
+                    UA_UInt32 requestId,
+                    void *response)
+                {
+                    static_cast<SessionOpen62541*>(userdata)->callComplete(
+                        requestId, static_cast<UA_CallResponse *>(response));
+                },
+                &UA_TYPES[UA_TYPES_CALLRESPONSE], this, &id);
+
+            if (UA_STATUS_IS_BAD(status)) {
+                errlogPrintf("OPC UA session %s: (requestCall) call service failed with status %s\n",
+                             name.c_str(), UA_StatusCode_name(status));
+                for (auto c : batch) {
+                    c->method->setCallFailure(status);
+                }
+            } else {
+                if (debug >= 5)
+                    std::cout << "Session " << name
+                              << ": (requestCall) call service ok"
+                              << " (transaction id " << id
+                              << "; calling " << methodsToCall->size()
+                              << " methods)"
+                              << std::endl;
+                outstandingOps.insert(std::pair<UA_UInt32,
+                    std::unique_ptr<std::vector<ItemOpen62541 *>>>(id, std::move(methodsToCall)));
+            }
+        }
+    }
+
+    UA_CallRequest_clear(&request);
+}
+
+void
+SessionOpen62541::initializeMethods ()
+{
+    if (debug && methods.size())
+        std::cout << "Session " << name
+                  << ": setting up " << methods.size() << " methods" << std::endl;
+    for (auto it : methods) {
+        UA_StatusCode status = it->initialize(client);
+        if (UA_STATUS_IS_BAD(status))
+            errlogPrintf("OPC UA session %s: method %s cannot be used - %s\n",
+                         name.c_str(), it->recConnector->getRecordName(), UA_StatusCode_name(status));
+    }
+}
+
+void
 SessionOpen62541::createAllSubscriptions ()
 {
     for (auto &it : subscriptions) {
@@ -1158,6 +1263,8 @@ void
 SessionOpen62541::rebuildNodeIds ()
 {
     for (auto &it : items)
+        it->rebuildNodeId();
+    for (auto &it : methods)
         it->rebuildNodeId();
 }
 
@@ -1682,6 +1789,7 @@ SessionOpen62541::show (const int level) const
               << "(" << readNodesMax << "/" << writeNodesMax << ")"
               << " autoconnect=" << (autoConnect ? "y" : "n")
               << " items=" << items.size()
+              << " methods=" << methods.size()
               << " registered=" << registeredItemsNo
               << " subscriptions=" << subscriptions.size()
               << " reader=" << reader.maxRequests() << "/"
@@ -1715,6 +1823,11 @@ SessionOpen62541::show (const int level) const
                 }
                 it->show(level-2);
             }
+        }
+        if (methods.size()) {
+            std::cout << "methods=" << methods.size() << std::endl;
+            for (auto &it : methods)
+                it->show(level-2);
         }
     }
 }
@@ -1754,6 +1867,20 @@ SessionOpen62541::removeItemOpen62541 (ItemOpen62541 *item)
         items.erase(it);
 }
 
+void
+SessionOpen62541::addMethodOpen62541 (MethodOpen62541 *method)
+{
+    methods.push_back(method);
+}
+
+void
+SessionOpen62541::removeMethodOpen62541 (MethodOpen62541 *method)
+{
+    auto it = std::find(methods.begin(), methods.end(), method);
+    if (it != methods.end())
+        methods.erase(it);
+}
+
 UA_UInt16
 SessionOpen62541::mapNamespaceIndex (const UA_UInt16 nsIndex) const
 {
@@ -1775,6 +1902,12 @@ SessionOpen62541::markConnectionLoss()
     // is shutting down - they will not be processed anymore.
     const bool notifyRecords = !isShuttingDown();
     for (auto it : items) {
+        it->setState(ConnectionStatus::down);
+        if (notifyRecords)
+            it->setIncomingEvent(ProcessReason::connectionLoss);
+    }
+    caller.clear();
+    for (auto it : methods) {
         it->setState(ConnectionStatus::down);
         if (notifyRecords)
             it->setIncomingEvent(ProcessReason::connectionLoss);
@@ -3144,6 +3277,46 @@ SessionOpen62541::writeComplete (UA_UInt32 transactionId,
 }
 
 void
+SessionOpen62541::callComplete (UA_UInt32 transactionId,
+                                UA_CallResponse* response)
+{
+    auto it = outstandingOps.find(transactionId);
+    if (it == outstandingOps.end()) {
+        errlogPrintf("OPC UA session %s: (callComplete) received a callback "
+                     "with unknown transaction id %u - ignored\n",
+                     name.c_str(), transactionId);
+    } else if (!UA_STATUS_IS_BAD(response->responseHeader.serviceResult)) {
+        if (debug >= 2)
+            std::cout << "Session " << name
+                      << ": (callComplete) getting results for call service"
+                      << " (transaction id " << transactionId
+                      << "; results for " << response->resultsSize << " methods)" << std::endl;
+        UA_UInt32 i = 0;
+        for (auto item : (*it->second)) {
+            auto method = static_cast<MethodOpen62541 *>(item);
+            if (i < response->resultsSize)
+                method->setCallResult(response->results[i], response->responseHeader.timestamp);
+            else
+                method->setCallFailure(UA_STATUSCODE_BADUNEXPECTEDERROR);
+            i++;
+        }
+        outstandingOps.erase(it);
+    } else {
+        if (debug)
+            std::cout << "Session " << name
+                      << ": (callComplete) for call service"
+                      << " (transaction id " << transactionId
+                      << ") failed with status "
+                      << UA_StatusCode_name(response->responseHeader.serviceResult)
+                      << std::endl;
+        for (auto item : (*it->second)) {
+            static_cast<MethodOpen62541 *>(item)->setCallFailure(response->responseHeader.serviceResult);
+        }
+        outstandingOps.erase(it);
+    }
+}
+
+void
 SessionOpen62541::showAll (const int level)
 {
     unsigned int connected = 0;
@@ -3281,6 +3454,15 @@ SessionOpen62541::initializeSession ()
     if (max != writeNodesMax)
         writer.setParams(max, writeTimeoutMin, writeTimeoutMax);
 
+    // max methods per call request
+    status = UA_Client_readValueAttribute(client,
+        UA_NODEID_NUMERIC(0, UA_NS0ID_SERVER_SERVERCAPABILITIES_OPERATIONLIMITS_MAXNODESPERMETHODCALL)
+        , &value);
+    if (status == UA_STATUSCODE_GOOD && UA_Variant_hasScalarType(&value, &UA_TYPES[UA_TYPES_UINT32]))
+        MaxNodesPerMethodCall = *static_cast<UA_UInt32*>(value.data);
+    UA_Variant_clear(&value);
+    caller.setParams(MaxNodesPerMethodCall);
+
     // namespaces
     status = UA_Client_readValueAttribute(client,
         UA_NODEID_NUMERIC(0, UA_NS0ID_SERVER_NAMESPACEARRAY)
@@ -3293,6 +3475,7 @@ SessionOpen62541::initializeSession ()
     rebuildNodeIds();
     resolveBrowsePaths();
     registerNodes();
+    initializeMethods();
     createAllSubscriptions();
     auto cargo = std::vector<std::shared_ptr<ReadRequest>>();
     cargo.reserve(items.size());

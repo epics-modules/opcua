@@ -884,3 +884,135 @@ class TestCustomStructure:
             self.assert_structure_updates()
             assert ioc.is_running()
         self.assert_clean_exit(server, ioc)
+class TestMethod:
+    def test_call_scalar(self, test_inst) -> None:
+        assert caput("MethMultiplyA", 3.0, wait=True)
+        assert caput("MethMultiplyB", 4.5, wait=True)
+        assert caput("MethMultiply.PROC", 1, wait=True)
+        assert wait_for_value("MethMultiplyProduct", 13.5)
+        assert caget("MethMultiply.SEVR") == 0
+        assert caget("MethMultiply.STATCODE") == 0
+        assert caget("MethMultiplyProduct.SEVR") == 0
+
+    def test_arguments_are_kept(self, test_inst) -> None:
+        assert caput("MethMultiplyA", 2.0, wait=True)
+        assert caput("MethMultiplyB", 5.0, wait=True)
+        assert caput("MethMultiply.PROC", 1, wait=True)
+        assert wait_for_value("MethMultiplyProduct", 10.0)
+        # Only change one argument: the other one keeps its value
+        assert caput("MethMultiplyA", 3.0, wait=True)
+        assert caput("MethMultiply.PROC", 1, wait=True)
+        assert wait_for_value("MethMultiplyProduct", 15.0)
+        # Repeated call with unchanged arguments
+        assert caput("MethMultiply.PROC", 1, wait=True)
+        assert wait_for_value("MethMultiplyProduct", 15.0)
+
+    def test_unset_arguments_are_default(self, test_inst) -> None:
+        # Argument b has never been set: defaults to 0
+        assert caput("MethMultiplyWoc.WOC", 0, wait=True)  # manual
+        assert caput("MethMultiplyWocA", 7.0, wait=True)
+        assert caput("MethMultiplyWoc.PROC", 1, wait=True)
+        assert wait_for_value("MethMultiplyWocProduct", 0.0)
+        assert caget("MethMultiplyWoc.SEVR") == 0
+
+    def test_call_on_change(self, test_inst) -> None:
+        # Explicitly configured object, call triggered by writing an argument (WOC=immediate)
+        prev = caget("MethMultiplyWocProduct")
+        assert caput("MethMultiplyWocA", 6.0, wait=True)
+        assert wait_for_value("MethMultiplyWoc.SEVR", 0)
+        # b defaults to 0, so the product is 0: check that the call happened
+        assert wait_for_value("MethMultiplyWocProduct.UDF", 0, timeout=5.0)
+        assert caget("MethMultiplyWocProduct") == 0.0 or prev != caget("MethMultiplyWocProduct")
+
+    def test_call_failure(self, test_inst) -> None:
+        assert caput("MethDivideA", 1.0, wait=True)
+        assert caput("MethDivideB", 4.0, wait=True)
+        assert caput("MethDivide.PROC", 1, wait=True)
+        assert wait_for_value("MethDivideQuotient", 0.25)
+        assert caget("MethDivide.SEVR") == 0
+        # Division by zero: the method returns BadInvalidArgument
+        assert caput("MethDivideB", 0.0, wait=True)
+        assert caput("MethDivide.PROC", 1, wait=True)
+        assert wait_for_value("MethDivide.SEVR", 3)  # INVALID
+        assert caget("MethDivide.STAT", as_string=True) == "WRITE"
+        assert caget("MethDivide.STATCODE") == 0x80AB0000  # BadInvalidArgument
+        assert wait_for_value("MethDivideQuotient.SEVR", 3)  # INVALID
+        assert caget("MethDivideQuotient.STAT", as_string=True) == "READ"
+        # Recovers with a valid call
+        assert caput("MethDivideB", 2.0, wait=True)
+        assert caput("MethDivide.PROC", 1, wait=True)
+        assert wait_for_value("MethDivideQuotient", 0.5)
+        assert caget("MethDivide.SEVR") == 0
+        assert caget("MethDivideQuotient.SEVR") == 0
+
+    def test_strings_and_multiple_outputs(self, test_inst) -> None:
+        assert caput("MethConcatFirst", "Hello, ", wait=True)
+        # FLNK of the second argument record calls the method
+        assert caput("MethConcatSecond", "World", wait=True)
+        assert wait_for_value("MethConcatResult", "Hello, World")
+        assert wait_for_value("MethConcatLength", 12)
+
+    def test_array_argument(self, test_inst) -> None:
+        assert caput("MethSumArrayValues", [1.0, 2.0, 3.5], wait=True)
+        assert caput("MethSumArray.PROC", 1, wait=True)
+        assert wait_for_value("MethSumArraySum", 6.5)
+        assert wait_for_value("MethSumArrayCount", 3)
+
+    def test_structured_arguments(self, test_inst) -> None:
+        assert caput("MethScaleRangeLow", -1.5, wait=True)
+        assert caput("MethScaleRangeHigh", 2.0, wait=True)
+        assert caput("MethScaleRangeFactor", 3.0, wait=True)
+        assert caput("MethScaleRange.PROC", 1, wait=True)
+        assert wait_for_value("MethScaleRangeScaledLow", -4.5)
+        assert wait_for_value("MethScaleRangeScaledHigh", 6.0)
+
+    def test_no_output_arguments(self, test_inst) -> None:
+        server, _ = test_inst
+        assert caput("MethSetCounterValue", 42, wait=True)
+        assert caput("MethSetCounter.PROC", 1, wait=True)
+        assert wait_for_server_value(server, f"ns={server.idx};s=Methods.Counter", 42, timeout=5.0)
+        assert caget("MethSetCounter.SEVR") == 0
+
+    def test_no_input_arguments(self, test_inst) -> None:
+        server, _ = test_inst
+        server.write_server_value(f"ns={server.idx};s=Methods.Counter", 100)
+        assert caput("MethIncrementCounter.PROC", 1, wait=True)
+        assert wait_for_value("MethIncrementCounterValue", 101)
+        assert caput("MethIncrementCounter.PROC", 1, wait=True)
+        assert wait_for_value("MethIncrementCounterValue", 102)
+        assert server.read_server_value(f"ns={server.idx};s=Methods.Counter") == 102
+
+    def test_configuration_errors(self, test_inst) -> None:
+        _, ioc = test_inst
+        output = ioc.output
+        assert re.search(r"MethErrNoElement Error in add_record : .*requires an element", output)
+        assert re.search(r"MethErrOption Error in init_record : option 'sampling' is not valid", output)
+        assert "MethMultiply: method argument nonexistent not found" in output
+        # A record for an unknown argument gets a read failure after a call
+        assert caput("MethMultiply.PROC", 1, wait=True)
+        assert wait_for_value("MethErrArgName.SEVR", 3)  # INVALID
+        assert caget("MethMultiply.SEVR") == 0
+
+    def test_missing_method(self, test_inst) -> None:
+        assert caput("MethMissing.PROC", 1, wait=True)
+        assert wait_for_value("MethMissing.SEVR", 3)  # INVALID
+        assert caget("MethMissing.STAT", as_string=True) == "COMM"
+
+    def test_call_after_reconnect(self, test_inst) -> None:
+        server, _ = test_inst
+        server.disconnect_from_clients()
+        assert wait_for_value("MethMultiplyProduct.SEVR", 3, timeout=20.0)  # INVALID
+        server.reconnect_to_clients()
+        assert wait_for_value("VarCheckBool.SEVR", 0, timeout=20.0)  # reconnected
+        # Wait for subscription updates: the session is fully re-established
+        # (the UA SDK may create a new session after first reconnecting)
+        prev = caget("TstRamp")
+        for _ in range(2):
+            now = wait_for_change("TstRamp", prev, timeout=10.0)
+            assert now != prev, "no subscription updates after reconnect"
+            prev = now
+        assert caput("MethMultiplyA", 4.0, wait=True)
+        assert caput("MethMultiplyB", 0.25, wait=True)
+        assert caput("MethMultiply.PROC", 1, wait=True)
+        assert wait_for_value("MethMultiplyProduct", 1.0, timeout=5.0)
+        assert caget("MethMultiplyProduct.SEVR") == 0

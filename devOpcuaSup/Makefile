@@ -42,6 +42,7 @@ LIBRARY_IOC += opcua
 
 # generate headers and html from .dbd
 DBDINC += opcuaItemRecord
+DBDINC += opcuaMethodRecord
 DBDINC += menuDefAction.h
 
 DBD_INSTALLS += $(COMMON_DIR)/devOpcua.dbd
@@ -59,6 +60,7 @@ opcua_SRCS += iocshIntegration.cpp
 opcua_SRCS += RecordConnector.cpp
 opcua_SRCS += linkParser.cpp
 opcua_SRCS += opcuaItemRecord.cpp
+opcua_SRCS += opcuaMethodRecord.cpp
 
 opcua_LIBS += $(EPICS_BASE_IOC_LIBS)
 

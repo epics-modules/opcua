@@ -200,7 +200,7 @@ public:
      *
      * @param reason  reason for this value update
      */
-    void setIncomingEvent(ProcessReason reason);
+    virtual void setIncomingEvent(ProcessReason reason);
 
     /**
      * @brief Mark the item as dirty and set up itemRecord processing.
@@ -239,7 +239,22 @@ public:
      */
     int debug() const;
 
-private:
+    typedef ElementTree<DataElementUaSdkNode, DataElementUaSdk, ItemUaSdk> DataTree;
+
+    /**
+     * @brief Get the data element tree that a record's data element is added to.
+     *
+     * @param pconnector  record connector of the record to add
+     * @return reference to the element tree
+     */
+    virtual DataTree &elementTree(const RecordConnector *) { return dataTree; }
+
+protected:
+    /**
+     * @brief Check if the item belongs to an opcuaItem or opcuaMethod record.
+     */
+    bool hasItemRecord() const { return linkinfo.isItemRecord || linkinfo.isMethodRecord; }
+
     SubscriptionUaSdk *subscription;       /**< raw pointer to subscription (if monitored) */
     SessionUaSdk *session;                 /**< raw pointer to session */
     std::unique_ptr<UaNodeId> nodeid;      /**< node id of this item */
@@ -247,7 +262,7 @@ private:
     bool resolved;                         /**< node id is known (browse path resolved) */
     OpcUa_Double revisedSamplingInterval;  /**< server-revised sampling interval */
     OpcUa_UInt32 revisedQueueSize;         /**< server-revised queue size */
-    ElementTree<DataElementUaSdkNode, DataElementUaSdk, ItemUaSdk> dataTree; /**< data element tree */
+    DataTree dataTree;                     /**< data element tree */
     epicsMutex dataTreeWriteLock;          /**< lock for dirty flag */
     bool dataTreeDirty;                    /**< true if any element has been modified */
     unsigned int dataTreeNoOfNodes;        /**< number of nodes */

@@ -53,6 +53,7 @@
 #include "SessionUaSdk.h"
 #include "SubscriptionUaSdk.h"
 #include "ItemUaSdk.h"
+#include "MethodUaSdk.h"
 
 namespace DevOpcua {
 
@@ -72,6 +73,12 @@ struct WriteRequest {
 // Cargo structure and batcher for read requests
 struct ReadRequest {
     ItemUaSdk *item;
+};
+
+// Cargo structure and batcher for method call requests
+struct CallRequest {
+    MethodUaSdk *method;
+    UaVariantArray inputArguments;
 };
 
 static
@@ -168,6 +175,7 @@ SessionUaSdk::SessionUaSdk(const std::string &name,
     , readNodesMax(0)
     , readTimeoutMin(0)
     , readTimeoutMax(0)
+    , caller("OPCcl-" + name, *this)
 {
     //TODO: allow overriding by env variable
     connectInfo.sApplicationName = "EPICS IOC";
@@ -570,6 +578,73 @@ SessionUaSdk::processRequests(std::vector<std::shared_ptr<WriteRequest>> &batch)
 }
 
 void
+SessionUaSdk::requestCall (MethodUaSdk &method)
+{
+    if (isShuttingDown())
+        return;
+
+    auto cargo = std::make_shared<CallRequest>();
+    cargo->method = &method;
+    method.copyAndClearInputArguments(cargo->inputArguments);
+    caller.pushRequest(cargo, method.recConnector->getRecordPriority());
+}
+
+// Low level method caller function called by the RequestQueueBatcher
+// (the UA SDK calls methods one by one)
+void
+SessionUaSdk::processRequests(std::vector<std::shared_ptr<CallRequest>> &batch)
+{
+    if (!isConnected() || isShuttingDown())
+        return;
+
+    for (auto c : batch) {
+        UaStatus status;
+        ServiceSettings serviceSettings;
+        CallIn callRequest;
+        OpcUa_UInt32 id = getTransactionId();
+
+        callRequest.objectId = c->method->getObjectId();
+        callRequest.methodId = c->method->getNodeId();
+        callRequest.inputArguments = c->inputArguments;
+
+        if (isConnected()) {
+            Guard G(opslock);
+            status = puasession->beginCall(serviceSettings, callRequest, id);
+
+            if (status.isBad()) {
+                errlogPrintf("OPC UA session %s: (requestCall) beginCall service failed with status %s\n",
+                             name.c_str(), status.toString().toUtf8());
+                c->method->setCallFailure(status.statusCode());
+            } else {
+                if (debug >= 5)
+                    std::cout << "Session " << name.c_str() << ": (requestCall) beginCall service ok"
+                              << " (transaction id " << id << "; calling method "
+                              << c->method->getNodeId().toXmlString().toUtf8() << ")" << std::endl;
+                std::unique_ptr<std::vector<ItemUaSdk *>> methodsToCall(
+                    new std::vector<ItemUaSdk *>(1, c->method));
+                outstandingOps.insert(
+                    std::pair<OpcUa_UInt32,
+                              std::unique_ptr<std::vector<ItemUaSdk *>>>(id, std::move(methodsToCall)));
+            }
+        }
+    }
+}
+
+void
+SessionUaSdk::initializeMethods ()
+{
+    if (debug && methods.size())
+        std::cout << "Session " << name.c_str()
+                  << ": setting up " << methods.size() << " methods" << std::endl;
+    for (auto it : methods) {
+        UaStatus status = it->initialize(puasession);
+        if (status.isBad())
+            errlogPrintf("OPC UA session %s: method %s cannot be used - %s\n",
+                         name.c_str(), it->recConnector->getRecordName(), status.toString().toUtf8());
+    }
+}
+
+void
 SessionUaSdk::createAllSubscriptions ()
 {
     for (auto &it : subscriptions) {
@@ -634,6 +709,8 @@ void
 SessionUaSdk::rebuildNodeIds ()
 {
     for (auto &it : items)
+        it->rebuildNodeId();
+    for (auto &it : methods)
         it->rebuildNodeId();
 }
 
@@ -1136,6 +1213,7 @@ SessionUaSdk::show (const int level) const
     std::cout << "(" << connectInfo.nMaxOperationsPerServiceCall << ")"
               << " autoconnect=" << (autoConnect ? "y" : "n")
               << " items=" << items.size()
+              << " methods=" << methods.size()
               << " registered=" << registeredItemsNo
               << " subscriptions=" << subscriptions.size()
               << " reader=" << reader.maxRequests() << "/"
@@ -1170,6 +1248,11 @@ SessionUaSdk::show (const int level) const
                 it->show(level-2);
             }
         }
+        if (methods.size()) {
+            std::cout << "methods=" << methods.size() << std::endl;
+            for (auto &it : methods)
+                it->show(level-2);
+        }
     }
 }
 
@@ -1195,6 +1278,20 @@ SessionUaSdk::removeItemUaSdk (ItemUaSdk *item)
         items.erase(it);
 }
 
+void
+SessionUaSdk::addMethodUaSdk (MethodUaSdk *method)
+{
+    methods.push_back(method);
+}
+
+void
+SessionUaSdk::removeMethodUaSdk (MethodUaSdk *method)
+{
+    auto it = std::find(methods.begin(), methods.end(), method);
+    if (it != methods.end())
+        methods.erase(it);
+}
+
 OpcUa_UInt16
 SessionUaSdk::mapNamespaceIndex (const OpcUa_UInt16 nsIndex) const
 {
@@ -1216,6 +1313,12 @@ SessionUaSdk::markConnectionLoss()
     // is shutting down - they will not be processed anymore.
     const bool notifyRecords = !isShuttingDown();
     for (auto it : items) {
+        it->setState(ConnectionStatus::down);
+        if (notifyRecords)
+            it->setIncomingEvent(ProcessReason::connectionLoss);
+    }
+    caller.clear();
+    for (auto it : methods) {
         it->setState(ConnectionStatus::down);
         if (notifyRecords)
             it->setIncomingEvent(ProcessReason::connectionLoss);
@@ -1398,6 +1501,7 @@ void SessionUaSdk::connectionStatusChanged (
             createAllSubscriptions();
         }
         if (serverConnectionStatus != UaClient::ConnectionWarningWatchdogTimeout) {
+            initializeMethods();
             auto cargo = std::vector<std::shared_ptr<ReadRequest>>();
             cargo.reserve(items.size());
             for (auto it : items) {
@@ -1438,6 +1542,7 @@ void SessionUaSdk::connectionStatusChanged (
         rebuildNodeIds();
         resolveBrowsePaths();
         registerNodes();
+        initializeMethods();
         createAllSubscriptions();
         addAllMonitoredItems();
         break;
@@ -1572,6 +1677,29 @@ SessionUaSdk::writeComplete (OpcUa_UInt32 transactionId,
             item->setIncomingEvent(ProcessReason::writeFailure);
             item->setState(ConnectionStatus::up);
         }
+        outstandingOps.erase(it);
+    }
+}
+
+void
+SessionUaSdk::callComplete (OpcUa_UInt32 transactionId,
+                            const UaStatus &result,
+                            const CallOut &callResponse)
+{
+    Guard G(opslock);
+    auto it = outstandingOps.find(transactionId);
+    if (it == outstandingOps.end()) {
+        errlogPrintf("OPC UA session %s: (callComplete) received a callback "
+                     "with unknown transaction id %u - ignored\n",
+                     name.c_str(), transactionId);
+    } else {
+        if (debug >= 2)
+            std::cout << "Session " << name.c_str()
+                      << ": (callComplete) getting results for call service"
+                      << " (transaction id " << transactionId
+                      << "; status " << result.toString().toUtf8() << ")" << std::endl;
+        for (auto item : (*it->second))
+            static_cast<MethodUaSdk *>(item)->setCallResult(result, callResponse);
         outstandingOps.erase(it);
     }
 }

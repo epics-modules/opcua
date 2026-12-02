@@ -9,6 +9,7 @@ from typing import Any, Self
 
 from asyncua import Server, ua
 from asyncua.common.type_dictionary_builder import DataTypeDictionaryBuilder
+from asyncua.common.methods import uamethod
 from asyncua.crypto.permission_rules import User, UserRole
 from asyncua.crypto.truststore import TrustStore
 from asyncua.crypto.validator import CertificateValidator, CertificateValidatorOptions
@@ -127,6 +128,18 @@ class E2EUserManager(UserManager):
         if ua.AnonymousIdentityToken in self.security.identity_tokens:
             return User(role=UserRole.User, name="anonymous")
         return None
+
+
+def method_argument(name: str, vtype: ua.VariantType | int, value_rank: int = -1) -> ua.Argument:
+    """Definition of a method argument (vtype: VariantType or numeric ns=0 DataType id)."""
+    arg = ua.Argument()
+    arg.Name = name
+    arg.DataType = ua.NodeId(vtype.value if isinstance(vtype, ua.VariantType) else vtype)
+    arg.ValueRank = value_rank
+    if value_rank > 0:
+        arg.ArrayDimensions = [0] * value_rank
+    arg.Description = ua.LocalizedText(name)
+    return arg
 
 
 class OpcuaTestServer(Server):
@@ -283,6 +296,80 @@ class OpcuaTestServer(Server):
             await ramp_node.write_value(ua.Variant(float(count), ua.VariantType.Double))
 
             await asyncio.sleep(RAMP_UPDATE_PERIOD_S)
+
+    async def _add_methods(self) -> None:
+        """Methods for the method call tests (on object Methods)."""
+        idx = self.idx
+        obj = await self.nodes.objects.add_object(ua.NodeId("Methods", idx, ua.NodeIdType.String), "Methods")
+        counter = await obj.add_variable(ua.NodeId("Methods.Counter", idx, ua.NodeIdType.String),
+                                         "Counter", ua.Variant(0, ua.VariantType.Int32))
+        double = ua.VariantType.Double
+
+        @uamethod
+        def multiply(parent, a, b):
+            return ua.Variant(a * b, double)
+
+        @uamethod
+        def divide(parent, a, b):
+            if b == 0:
+                return ua.StatusCode(ua.StatusCodes.BadInvalidArgument)
+            return ua.Variant(a / b, double)
+
+        @uamethod
+        def concat(parent, first, second):
+            result = first + second
+            return (ua.Variant(result, ua.VariantType.String),
+                    ua.Variant(len(result), ua.VariantType.UInt32))
+
+        @uamethod
+        def sum_array(parent, values):
+            values = values or []
+            return (ua.Variant(float(sum(values)), double),
+                    ua.Variant(len(values), ua.VariantType.Int32))
+
+        @uamethod
+        def scale_range(parent, rng, factor):
+            scaled = ua.Range(Low=rng.Low * factor, High=rng.High * factor)
+            return ua.Variant(scaled, ua.VariantType.ExtensionObject)
+
+        @uamethod
+        async def set_counter(parent, value):
+            await counter.write_value(ua.Variant(value, ua.VariantType.Int32))
+
+        @uamethod
+        async def increment_counter(parent):
+            value = await counter.read_value() + 1
+            await counter.write_value(ua.Variant(value, ua.VariantType.Int32))
+            return ua.Variant(value, ua.VariantType.Int32)
+
+        methods = [
+            ("Multiply", multiply,
+             [method_argument("a", double), method_argument("b", double)],
+             [method_argument("product", double)]),
+            ("Divide", divide,
+             [method_argument("a", double), method_argument("b", double)],
+             [method_argument("quotient", double)]),
+            ("Concat", concat,
+             [method_argument("first", ua.VariantType.String),
+              method_argument("second", ua.VariantType.String)],
+             [method_argument("result", ua.VariantType.String),
+              method_argument("length", ua.VariantType.UInt32)]),
+            ("SumArray", sum_array,
+             [method_argument("values", double, 1)],
+             [method_argument("sum", double), method_argument("count", ua.VariantType.Int32)]),
+            ("ScaleRange", scale_range,
+             [method_argument("range", ua.ObjectIds.Range), method_argument("factor", double)],
+             [method_argument("scaled", ua.ObjectIds.Range)]),
+            ("SetCounter", set_counter,
+             [method_argument("value", ua.VariantType.Int32)],
+             []),
+            ("IncrementCounter", increment_counter,
+             [],
+             [method_argument("value", ua.VariantType.Int32)]),
+        ]
+        for name, func, inputs, outputs in methods:
+            await obj.add_method(ua.NodeId(f"Methods.{name}", idx, ua.NodeIdType.String),
+                                 name, func, inputs, outputs)
 
     def _thread_main(self) -> None:
         try:
@@ -532,6 +619,7 @@ class OpcuaTestServer(Server):
             ua.NodeId(5006, self.idx), f"{self.idx}:Dup", ua.Variant(2, ua.VariantType.Int32))
 
         await self._add_custom_struct()
+        await self._add_methods()
 
         async with self:
             tasks = [

@@ -95,7 +95,8 @@ struct BrowsePathElement {
 typedef struct linkInfo {
     bool linkedToItem = true;
     bool isItemRecord = false;
-    Item *item;                        /**< pointer to root item (if structure element) */
+    bool isMethodRecord = false;
+    Item *item;                        /**< pointer to root item (if structure element or method argument) */
     std::string session;
     std::string subscription;
 
@@ -109,6 +110,14 @@ typedef struct linkInfo {
     std::list<BrowsePathElement> browsePath; /**< parsed browse path (empty: use node id) */
 
     bool registerNode = false;
+
+    // opcuaMethod records: object node (empty: discover the method's parent object)
+    bool hasObjectId = false;
+    epicsUInt16 objectNamespaceIndex = 0;
+    bool objectNamespaceIsSet = false;
+    bool objectIdentifierIsNumeric = false;
+    epicsUInt32 objectIdentifierNumber = 0;
+    std::string objectIdentifierString;
 
     double samplingInterval;
     epicsUInt32 queueSize;
@@ -226,6 +235,9 @@ public:
     }
     bool isItemRecord() const {
         return !(dbFindField(pentry(), "RTYP") || strcmp(dbGetString(pentry()), "opcuaItem"));
+    }
+    bool isMethodRecord() const {
+        return !(dbFindField(pentry(), "RTYP") || strcmp(dbGetString(pentry()), "opcuaMethod"));
     }
     const char *info(const char *name, const char *def) const
     {

@@ -28,6 +28,7 @@
 #define UA_STATUS_IS_UNCERTAIN(status) (((status)&UA_STATUSCODE_UNCERTAIN)!=0)
 
 #include <string>
+#include <vector>
 
 namespace DevOpcua {
 
@@ -52,6 +53,17 @@ inline int typeKindOf(const UA_DataType *type)
 inline int typeKindOf(const UA_Variant& v)
 {
     return typeKindOf(v.type);
+}
+
+/**
+ * @brief Check if a variant holds a method argument list.
+ *
+ * The input and output arguments of a method are held in the data tree
+ * as an array of variants (one per argument).
+ */
+inline bool isArgumentList(const UA_Variant& v)
+{
+    return v.type == &UA_TYPES[UA_TYPES_VARIANT] && !UA_Variant_isScalar(&v);
 }
 
 /**
@@ -183,6 +195,16 @@ public:
      * @return debug level
      */
     virtual int debug() const { return pitem->debug(); }
+
+    /**
+     * @brief Set the argument names for a node that holds a method argument list.
+     *
+     * The children of such a node are mapped to the arguments by name.
+     * No-op for leafs.
+     *
+     * @param names  argument names (in argument order)
+     */
+    virtual void setArgumentNames(const std::vector<std::string> &) {}
 
     const std::string name;
 

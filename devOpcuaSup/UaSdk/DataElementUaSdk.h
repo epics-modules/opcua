@@ -16,6 +16,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <statuscode.h>
 #include <uadatavalue.h>
@@ -186,6 +187,17 @@ public:
      * @return debug level
      */
     virtual int debug() const { return pitem->debug(); }
+
+    /**
+     * @brief Set the arguments for a node that holds a method argument list.
+     *
+     * The children of such a node are mapped to the arguments by name.
+     * No-op for leafs.
+     *
+     * @param names  argument names (in argument order)
+     * @param dataTypes  argument data types (in argument order)
+     */
+    virtual void setArguments(const std::vector<std::string> &, const std::vector<UaNodeId> &) {}
 
     const std::string name;                       /**< element name */
 

@@ -63,6 +63,7 @@
 
 #include <epicsExport.h>  // defines epicsExportSharedSymbols
 #include "opcuaItemRecord.h"
+#include "opcuaMethodRecord.h"
 #include "menuDefAction.h"
 #include "devOpcua.h"
 #include "devOpcuaVersion.h"
@@ -200,7 +201,7 @@ manageStateAndBiniProcessing(RecordConnector *pcon)
 
 // helper: trace printout for read and write
 
-enum ItemAction { none, read, write };
+enum ItemAction { none, read, write, call };
 
 inline const char *
 itemActionString (const ItemAction choice)
@@ -209,6 +210,7 @@ itemActionString (const ItemAction choice)
     case none:   return "no";
     case read:   return "read";
     case write:  return "write";
+    case call:   return "call";
     }
     return "???";
 }
@@ -1333,6 +1335,50 @@ opcua_action_item(REC *prec)
     return ret;
 }
 
+// opcuaMethodRecord
+
+template<typename REC>
+long
+opcua_action_method(REC *prec)
+{
+    long ret = 0;
+    TRY
+    {
+        Guard G(pcon->lock);
+        ItemAction action = none;
+
+        switch (pcon->reason) {
+        case ProcessReason::connectionLoss:
+            (void) recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
+            ret = 1;
+            break;
+        case ProcessReason::writeFailure:
+            (void) recGblSetSevr(prec, WRITE_ALARM, INVALID_ALARM);
+            ret = 1;
+            break;
+        case ProcessReason::writeComplete:
+            break;
+        case ProcessReason::none:
+        case ProcessReason::writeRequest:
+            if (pcon->state() == ConnectionStatus::up) {
+                prec->pact = true;
+                action = call;
+                pcon->requestOpcuaCall();
+            } else {
+                (void) recGblSetSevr(prec, COMM_ALARM, INVALID_ALARM);
+                ret = 1;
+            }
+            break;
+        default:
+            break;
+        }
+        pcon->getStatus(&prec->statcode, prec->stattext, MAX_STRING_SIZE + 1, &prec->time);
+        traceItemActionPrint(pdbc, pcon, ret, action, prec->statcode, prec->stattext);
+    }
+    CATCH()
+    return ret;
+}
+
 } // namespace
 
 #define SUP(NAME, REC, OP, DIR) static dset6<REC##Record> NAME = \
@@ -1369,3 +1415,4 @@ SUP (devInt64inOpcua,       int64in,   int64_val, read)
 SUP (devInt64outOpcua,     int64out,   int64_val, write)
 #endif
 SUPI(devItemOpcua,        opcuaItem,        item, action)
+SUPI(devMethodOpcua,    opcuaMethod,      method, action)

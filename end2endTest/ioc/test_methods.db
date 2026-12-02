@@ -1,0 +1,159 @@
+# Records for the method call tests
+# Macros: SESS (session), NS (namespace index of the test server nodes)
+
+# Multiply(a, b) -> product: scalar arguments, explicitly processed
+record(opcuaMethod, "MethMultiply") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Multiply")
+}
+record(ao, "MethMultiplyA") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethMultiply element=a")
+    field(PREC, "3")
+}
+record(ao, "MethMultiplyB") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethMultiply element=b")
+    field(PREC, "3")
+}
+record(ai, "MethMultiplyProduct") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMultiply element=product")
+    field(PREC, "3")
+}
+
+# Same method, object configured explicitly, call-on-change
+record(opcuaMethod, "MethMultiplyWoc") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Multiply objs=Methods")
+    field(WOC,  "immediate")
+}
+record(ao, "MethMultiplyWocA") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethMultiplyWoc element=a")
+}
+record(ai, "MethMultiplyWocProduct") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMultiplyWoc element=product")
+}
+
+# Divide(a, b) -> quotient: method returning a bad status
+record(opcuaMethod, "MethDivide") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Divide")
+}
+record(ao, "MethDivideA") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethDivide element=a")
+}
+record(ao, "MethDivideB") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethDivide element=b")
+}
+record(ai, "MethDivideQuotient") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethDivide element=quotient")
+}
+
+# Concat(first, second) -> result, length: strings, multiple outputs,
+# call triggered through FLNK of the last argument record
+record(opcuaMethod, "MethConcat") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Concat")
+}
+record(stringout, "MethConcatFirst") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethConcat element=first")
+}
+record(stringout, "MethConcatSecond") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethConcat element=second")
+    field(FLNK, "MethConcat")
+}
+record(stringin, "MethConcatResult") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethConcat element=result")
+}
+record(longin, "MethConcatLength") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethConcat element=length")
+}
+
+# SumArray(values[]) -> sum, count: array argument
+record(opcuaMethod, "MethSumArray") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.SumArray")
+}
+record(aao, "MethSumArrayValues") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethSumArray element=values")
+    field(FTVL, "DOUBLE")
+    field(NELM, "10")
+}
+record(ai, "MethSumArraySum") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethSumArray element=sum")
+}
+record(longin, "MethSumArrayCount") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethSumArray element=count")
+}
+
+# ScaleRange(range, factor) -> scaled: structured arguments
+record(opcuaMethod, "MethScaleRange") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.ScaleRange")
+}
+record(ao, "MethScaleRangeLow") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethScaleRange element=range.Low")
+}
+record(ao, "MethScaleRangeHigh") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethScaleRange element=range.High")
+}
+record(ao, "MethScaleRangeFactor") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethScaleRange element=factor")
+}
+record(ai, "MethScaleRangeScaledLow") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethScaleRange element=scaled.Low")
+}
+record(ai, "MethScaleRangeScaledHigh") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethScaleRange element=scaled.High")
+}
+
+# SetCounter(value): no output arguments
+record(opcuaMethod, "MethSetCounter") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.SetCounter")
+}
+record(longout, "MethSetCounterValue") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethSetCounter element=value")
+}
+
+# IncrementCounter() -> value: no input arguments
+record(opcuaMethod, "MethIncrementCounter") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.IncrementCounter")
+}
+record(longin, "MethIncrementCounterValue") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethIncrementCounter element=value")
+}
+
+# Method that does not exist on the server
+record(opcuaMethod, "MethMissing") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.DoesNotExist")
+}
+
+# Configuration errors (checked in the IOC output)
+# Argument record without element
+record(ai, "MethErrNoElement") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMultiply")
+}
+# Option that is not valid for a method record
+record(opcuaMethod, "MethErrOption") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Multiply sampling=100")
+}
+# Argument that the method does not have
+record(ai, "MethErrArgName") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMultiply element=nonexistent")
+}

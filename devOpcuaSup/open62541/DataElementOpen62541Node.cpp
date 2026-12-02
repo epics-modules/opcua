@@ -198,6 +198,93 @@ DataElementOpen62541Node::createMap (const UA_DataType *type, const std::string 
 }
 
 void
+DataElementOpen62541Node::createArgumentMap ()
+{
+    for (const auto &it : elements) {
+        auto pelem = it.lock();
+        pelem->index = 0;
+        for (size_t i = 0; i < argumentNames.size(); i++) {
+            if (pelem->name == argumentNames[i]) {
+                pelem->index = static_cast<UA_UInt32>(i + 1);
+                break;
+            }
+        }
+        if (pelem->index) {
+            if (debug() >= 5)
+                std::cout << "Item " << pitem << " argument " << pelem->name
+                          << " index=" << pelem->index - 1 << std::endl;
+        } else {
+            errlogPrintf("%s: method argument %s not found\n",
+                         pitem->recConnector->getRecordName(),
+                         pelem->name.c_str());
+        }
+    }
+    if (debug() >= 5)
+        std::cout << " ** " << elements.size() << " child elements mapped to an argument list of "
+                  << argumentNames.size() << " arguments" << std::endl;
+    mapped = true;
+}
+
+void
+DataElementOpen62541Node::setIncomingArguments (const UA_Variant &value, ProcessReason reason)
+{
+    if (!mapped)
+        createArgumentMap();
+
+    const UA_Variant *args = static_cast<const UA_Variant *>(value.data);
+    for (const auto &it : elements) {
+        auto pelem = it.lock();
+        UA_Variant memberValue;
+        if (pelem->index && pelem->index <= value.arrayLength) {
+            memberValue = args[pelem->index - 1];
+            memberValue.storageType = UA_VARIANT_DATA_NODELETE; // Keep ownership of data
+            pelem->setIncomingData(memberValue, reason);
+        } else {
+            UA_Variant_init(&memberValue);
+            pelem->setIncomingData(memberValue,
+                                   reason == ProcessReason::none ? reason : ProcessReason::readFailure);
+        }
+    }
+}
+
+void
+DataElementOpen62541Node::updateOutgoingArguments ()
+{
+    if (!mapped)
+        createArgumentMap();
+
+    UA_Variant *args = static_cast<UA_Variant *>(outgoingData.data);
+    for (const auto &it : elements) {
+        auto pelem = it.lock();
+        if (!pelem->index || pelem->index > outgoingData.arrayLength)
+            continue;
+        bool updated = false;
+        { // Scope of Guard G
+            Guard G(pelem->outgoingLock);
+            if (pelem->isDirty()) {
+                const UA_Variant &elementData = pelem->getOutgoingData();
+                if (elementData.type) {
+                    UA_Variant &arg = args[pelem->index - 1];
+                    UA_Variant_clear(&arg);
+                    arg = elementData; // type and array length
+                    arg.arrayDimensions = nullptr; // array dimensions stay with the element
+                    arg.arrayDimensionsSize = 0;
+                    arg.storageType = UA_VARIANT_DATA;
+                    arg.data = pelem->moveOutgoingData();
+                    updated = true;
+                }
+                pelem->isdirty = false;
+            }
+        }
+        if (updated)
+            isdirty = true;
+        if (debug() >= 4)
+            std::cout << "Data from argument element " << pelem->name
+                      << (updated ? " inserted into argument list" : " ignored (not dirty)") << std::endl;
+    }
+}
+
+void
 DataElementOpen62541Node::show (const int level, const unsigned int indent) const
 {
     std::string ind(indent * 2, ' ');
@@ -235,6 +322,14 @@ DataElementOpen62541Node::setIncomingData (const UA_Variant &value, ProcessReaso
 
     if (UA_Variant_isEmpty(&value))
         return;
+
+    if (isArgumentList(value)) {
+        if (debug() >= 5)
+            std::cout << "Item " << pitem << " splitting argument list to " << elements.size()
+                      << " child elements" << std::endl;
+        setIncomingArguments(value, reason);
+        return;
+    }
 
     if (debug() >= 5)
         std::cout << "Item " << pitem << " element " << name << " splitting structured data to " << elements.size()
@@ -382,6 +477,12 @@ DataElementOpen62541Node::getOutgoingData ()
     UA_Variant_copy(&incomingData, &outgoingData);
     outgoingTypes = incomingTypes;
     isdirty = false;
+
+    if (isArgumentList(outgoingData)) {
+        updateOutgoingArguments();
+        return outgoingData;
+    }
+
     const UA_DataType *type = outgoingData.type;
     void *container = outgoingData.data;
 

@@ -59,13 +59,17 @@ ItemOpen62541::ItemOpen62541(const linkInfo &info)
     } else {
         session = SessionOpen62541::find(linkinfo.session);
     }
-    session->addItemOpen62541(this);
+    // method items are managed separately by the session
+    if (!linkinfo.isMethodRecord)
+        session->addItemOpen62541(this);
 }
 
 ItemOpen62541::~ItemOpen62541 ()
 {
-    subscription->removeItemOpen62541(this);
-    session->removeItemOpen62541(this);
+    if (subscription)
+        subscription->removeItemOpen62541(this);
+    if (!linkinfo.isMethodRecord)
+        session->removeItemOpen62541(this);
     UA_NodeId_clear(&nodeId);
 }
 
@@ -233,7 +237,7 @@ ItemOpen62541::setIncomingEvent(const ProcessReason reason)
         pd->setIncomingEvent(reason);
     }
 
-    if (linkinfo.isItemRecord)
+    if (hasItemRecord())
         recConnector->requestRecordProcessing(reason);
 }
 
@@ -243,14 +247,14 @@ ItemOpen62541::setState(const ConnectionStatus state)
     if (auto pd = dataTree.root().lock()) {
         pd->setState(state);
     }
-    if (linkinfo.isItemRecord)
+    if (hasItemRecord())
         recConnector->setState(state);
 }
 
 void
 ItemOpen62541::markAsDirty()
 {
-    if (recConnector->plinkinfo->isItemRecord) {
+    if (hasItemRecord()) {
         Guard G(dataTreeWriteLock);
         if (!dataTreeDirty) {
             dataTreeDirty = true;

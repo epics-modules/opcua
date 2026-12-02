@@ -1,0 +1,45 @@
+#*************************************************************************
+# Copyright (c) 2026 ITER Organization.
+# This module is distributed subject to a Software License Agreement found
+# in file LICENSE that is included with this distribution.
+#*************************************************************************
+
+# The menuWoc menu is defined in opcuaItemRecord.dbd
+
+recordtype(opcuaMethod) {
+    include "dbCommon.dbd"
+    field(VAL,DBF_ULONG) {
+        prompt("Dummy Value")
+        asl(ASL0)
+        pp(TRUE)
+    }
+    field(INP,DBF_INLINK) {
+        prompt("Method NodeId Specification")
+        promptgroup("40 - I/O Address")
+        interest(1)
+    }
+    field(SESS,DBF_STRING) {
+        prompt("Session Specification")
+        promptgroup("40 - I/O Address")
+        interest(1)
+        size(41)
+    }
+    field(STATCODE,DBF_ULONG) {
+        prompt("OPC UA status code")
+        base(HEX)
+    }
+    field(OSTATCODE,DBF_ULONG) {
+        prompt("Old status code")
+        base(HEX)
+    }
+    field(STATTEXT,DBF_STRING) {
+        prompt("OPC UA status string")
+        size(41)
+    }
+    field(WOC,DBF_MENU) {
+        prompt("Call-on-change mode")
+        promptgroup("30 - Action")
+        interest(1)
+        menu(menuWoc)
+    }
+}

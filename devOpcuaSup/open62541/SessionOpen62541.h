@@ -71,8 +71,10 @@ namespace DevOpcua {
 
 class SubscriptionOpen62541;
 class ItemOpen62541;
+class MethodOpen62541;
 struct WriteRequest;
 struct ReadRequest;
+struct CallRequest;
 
 #ifdef HAS_XMLPARSER
 /**
@@ -175,6 +177,7 @@ class SessionOpen62541
         : public Session
         , public RequestConsumer<WriteRequest>
         , public RequestConsumer<ReadRequest>
+        , public RequestConsumer<CallRequest>
         , public epicsThreadRunable
 {
     // Cannot copy a Session
@@ -271,6 +274,13 @@ public:
      * @param item  item to request beginWrite for
      */
     void requestWrite(ItemOpen62541 &item);
+
+    /**
+     * @brief Request a method call.
+     *
+     * @param method  method to call
+     */
+    void requestCall(MethodOpen62541 &method);
 
     /**
      * @brief Create all subscriptions related to this session.
@@ -373,6 +383,10 @@ public:
      */
     void removeItemOpen62541(ItemOpen62541 *item);
 
+    void addMethodOpen62541(MethodOpen62541 *method);
+
+    void removeMethodOpen62541(MethodOpen62541 *method);
+
     /**
      * @brief Map namespace index (local -> server)
      *
@@ -419,9 +433,14 @@ public:
             UA_UInt32 transactionId,
             UA_WriteResponse* response);
 
+    void callComplete(
+            UA_UInt32 transactionId,
+            UA_CallResponse* response);
+
     // RequestConsumer<> interfaces
     virtual void processRequests(std::vector<std::shared_ptr<WriteRequest>> &batch) override;
     virtual void processRequests(std::vector<std::shared_ptr<ReadRequest>> &batch) override;
+    virtual void processRequests(std::vector<std::shared_ptr<CallRequest>> &batch) override;
 
     /**
      * @brief Setup ClientSecurityInfo object from PKI store locations and cert files
@@ -440,6 +459,8 @@ private:
      * @brief Rebuild nodeIds for all nodes that were registered.
      */
     void rebuildNodeIds();
+
+    void initializeMethods();
 
     /**
      * @brief Resolve the browse paths of all items configured through a browse path.
@@ -503,6 +524,7 @@ private:
     const std::string serverURL;                                  /**< server URL */
     std::map<std::string, SubscriptionOpen62541*> subscriptions;  /**< subscriptions on this session */
     std::vector<ItemOpen62541 *> items;                           /**< items on this session */
+    std::vector<MethodOpen62541 *> methods;                       /**< methods on this session */
     UA_UInt32 registeredItemsNo;                                  /**< number of registered items */
     std::map<std::string, UA_UInt16> namespaceMap;                /**< local namespace map (URI->index) */
     std::map<UA_UInt16, UA_UInt16> nsIndexMap;                    /**< namespace index map (local->server-side) */
@@ -526,6 +548,7 @@ private:
     unsigned int readNodesMax;                                    /**< max number of nodes per read request */
     unsigned int readTimeoutMin;                                  /**< timeout after read request batch of 1 node [ms] */
     unsigned int readTimeoutMax;                                  /**< timeout after read request batch of NodesMax nodes [ms] */
+    RequestQueueBatcher<CallRequest> caller;                      /**< batcher for method call requests */
 
     /** open62541 interfaces */
     UA_Client *client;                                            /**< low level handle for this session */
@@ -537,6 +560,7 @@ private:
     bool needsInit;                                               /**< initialization needed after activation */
     unsigned int MaxNodesPerRead;                                 /**< server max number of nodes per write request */
     unsigned int MaxNodesPerWrite;                                /**< server max number of nodes per write request */
+    unsigned int MaxNodesPerMethodCall;                           /**< server max number of methods per call request */
     epicsThread *workerThread;                                    /**< Asynchronous worker thread */
     unsigned int initialReadsPending;                             /**< initial reads not done yet (clientlock) */
     bool monitoredItemsPending;                                   /**< monitored items to be added (clientlock) */

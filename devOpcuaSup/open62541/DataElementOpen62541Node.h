@@ -50,7 +50,18 @@ public:
     virtual void clearOutgoingData() override;
     virtual void requestRecordProcessing(const ProcessReason reason) const override;
 
+    virtual void setArgumentNames(const std::vector<std::string> &names) override
+    {
+        argumentNames = names;
+        elementMap.clear();
+        mapped = false;
+    }
+
 private:
+    void createArgumentMap();
+    void setIncomingArguments(const UA_Variant &value, ProcessReason reason);
+    void updateOutgoingArguments();
+
     virtual bool isDirty() const override { return true; }
     virtual void markAsDirty() override {}
 
@@ -59,6 +70,7 @@ private:
 
     std::vector<std::weak_ptr<DataElementOpen62541>> elements;  /**< children (if node) */
     std::unordered_map<int, std::weak_ptr<DataElementOpen62541>> elementMap;
+    std::vector<std::string> argumentNames;  /**< names of method arguments (if argument list) */
     ptrdiff_t timesrc;
     bool mapped;                             /**< child name to index mapping done */
 };
