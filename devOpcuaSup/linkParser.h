@@ -75,6 +75,28 @@ std::string nodeSpecString(const linkInfo &info);
 
 std::unique_ptr<linkInfo> parseLink(dbCommon *prec, const DBEntry &ent);
 
+/**
+ * @brief Parse the object node id of a method (opcuaMethod record OBJ field).
+ *
+ * Syntax: `[ns=<namespace_index>;]s=<string_identifier>`
+ * or `[ns=<namespace_index>;]i=<numeric_identifier>`.
+ * Without `ns=`, the namespace index of the method (info.namespaceIndex) is used.
+ * Sets the object related members of info.
+ *
+ * @param str  node id string
+ * @param info  link info to update
+ * @throws std::runtime_error  on syntax errors
+ */
+void parseObjectNodeId(const std::string &str, linkInfo &info);
+
+/**
+ * @brief Format the object node id of a method (opcuaMethod record OBJ field).
+ *
+ * @param info  link info with the object node id
+ * @return  node id string (`ns=<namespace_index>;s=<identifier>` or `...;i=<identifier>`)
+ */
+std::string objectNodeIdString(const linkInfo &info);
+
 } // namespace DevOpcua
 
 #endif // DEVOPCUA_LINKPARSER_H

@@ -924,6 +924,26 @@ class TestMethod:
         assert wait_for_value("MethMultiplyWocProduct.UDF", 0, timeout=5.0)
         assert caget("MethMultiplyWocProduct") == 0.0 or prev != caget("MethMultiplyWocProduct")
 
+    def test_object_field(self, test_inst) -> None:
+        server, _ = test_inst
+        # Object configured through the OBJ field
+        assert caget("MethMultiplyObj.OBJ") == f"ns={server.idx};s=Methods"
+        assert caput("MethMultiplyObjA", 1.5, wait=True)
+        assert caput("MethMultiplyObjB", 4.0, wait=True)
+        assert caput("MethMultiplyObj.PROC", 1, wait=True)
+        assert wait_for_value("MethMultiplyObjProduct", 6.0)
+        assert caget("MethMultiplyObj.SEVR") == 0
+        # Object configured through link options: shown in the OBJ field
+        assert caget("MethMultiplyWoc.OBJ") == f"ns={server.idx};s=Methods"
+        # Discovered object: OBJ field stays empty
+        assert caget("MethMultiply.OBJ") == ""
+        # Link options override the OBJ field
+        assert caget("MethMultiplyObjBoth.OBJ") == f"ns={server.idx};s=Methods"
+        # The OBJ field cannot be changed at runtime
+        with pytest.raises(epics.ca.CASeverityException):
+            caput("MethMultiplyObj.OBJ", "ns=0;i=85", wait=True)
+        assert caget("MethMultiplyObj.OBJ") == f"ns={server.idx};s=Methods"
+
     def test_call_failure(self, test_inst) -> None:
         assert caput("MethDivideA", 1.0, wait=True)
         assert caput("MethDivideB", 4.0, wait=True)
@@ -987,6 +1007,8 @@ class TestMethod:
         output = ioc.output
         assert re.search(r"MethErrNoElement Error in add_record : .*requires an element", output)
         assert re.search(r"MethErrOption Error in init_record : option 'sampling' is not valid", output)
+        assert re.search(r"MethErrObj Error in init_record : invalid object node id", output)
+        assert re.search(r"MethMultiplyObjBoth Warning: object set through link options .* overrides OBJ field", output)
         assert "MethMultiply: method argument nonexistent not found" in output
         # A record for an unknown argument gets a read failure after a call
         assert caput("MethMultiply.PROC", 1, wait=True)

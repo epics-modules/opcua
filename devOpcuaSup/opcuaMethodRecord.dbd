@@ -24,6 +24,13 @@ recordtype(opcuaMethod) {
         interest(1)
         size(41)
     }
+    field(OBJ,DBF_STRING) {
+        prompt("Object NodeId Specification")
+        promptgroup("40 - I/O Address")
+        interest(1)
+        special(SPC_NOMOD)
+        size(128)
+    }
     field(STATCODE,DBF_ULONG) {
         prompt("OPC UA status code")
         base(HEX)

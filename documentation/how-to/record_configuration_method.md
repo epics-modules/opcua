@@ -61,6 +61,20 @@ through an `opcuaItem` record
 :::
 
 In OPC UA, a method is always called on an object.
+The object can be configured in two ways:
+
+* through the link options `objs` or `obji` (and `objns`), or
+* through the `OBJ` field of the `opcuaMethod` record,
+  using the OPC UA NodeId text format
+  `[ns=<namespace_index>;]s=<identifier>` or
+  `[ns=<namespace_index>;]i=<identifier>`
+  (without `ns=`, the namespace index of the method is used).
+
+If the object is configured through link options,
+the `OBJ` field is set accordingly at initialization
+(overriding a value set in the database, with a warning).
+The `OBJ` field cannot be changed at runtime.
+
 If the object is not configured, it is discovered automatically:
 the object that has the method as a component
 (through a `HasComponent` reference) is used.
@@ -84,6 +98,8 @@ record(opcuaMethod, "$(P)PUMP:START") {
   Points to the OPC UA Method.
   The object (`Pump1`, if the method is one of its components)
   is discovered automatically.
+* `OBJ` (not set in this example) configures the object
+  to call the method on, e.g. `ns=3;s=Pump1`.
 * `WOC` controls the calling behavior
   when input arguments are changed.
   `manual` (default)

@@ -61,7 +61,29 @@ init_record (dbCommon *pdbc, int pass)
             std::unique_ptr<RecordConnector> pvt (new RecordConnector(pdbc));
             pvt->plinkinfo = parseLink(pdbc, ent);
             if (pdbc->pini) reportPiniAndClear(pdbc);
-            pvt->pitem = Item::newMethod(*pvt->plinkinfo);
+            linkInfo &info = *pvt->plinkinfo;
+            std::string objField(prec->obj);
+            if (info.hasObjectId) {
+                // object set through link options: show it in the OBJ field
+                std::string objLink = objectNodeIdString(info);
+                if (!objField.empty()) {
+                    linkInfo fieldInfo;
+                    fieldInfo.namespaceIndex = info.namespaceIndex;
+                    bool same = false;
+                    try {
+                        parseObjectNodeId(objField, fieldInfo);
+                        same = (objectNodeIdString(fieldInfo) == objLink);
+                    } catch (std::exception &) {}
+                    if (!same)
+                        std::cerr << prec->name << " Warning: object set through link options (" << objLink
+                                  << ") overrides OBJ field (" << objField << ")" << std::endl;
+                }
+                strncpy(prec->obj, objLink.c_str(), sizeof(prec->obj) - 1);
+                prec->obj[sizeof(prec->obj) - 1] = '\0';
+            } else if (!objField.empty()) {
+                parseObjectNodeId(objField, info);
+            }
+            pvt->pitem = Item::newMethod(info);
             pvt->pitem->recConnector = pvt.get();
             strncpy(prec->sess, pvt->pitem->linkinfo.session.c_str(), MAX_STRING_SIZE);
             prec->sess[MAX_STRING_SIZE] = '\0';

@@ -284,4 +284,57 @@ TEST(LinkParserTest, parseBrowsePath_errors) {
     EXPECT_THROW(parseBrowsePath("70000:a"), std::runtime_error);
 }
 
+/* void parseObjectNodeId(const std::string &str, linkInfo &info);
+ * std::string objectNodeIdString(const linkInfo &info);
+ *
+ * @brief Parse / format the object node id of a method (opcuaMethod record OBJ field).
+ */
+
+TEST(LinkParserTest, parseObjectNodeId_string) {
+    linkInfo info;
+    info.namespaceIndex = 2;
+    parseObjectNodeId("ns=3;s=My.Object", info);
+    EXPECT_TRUE(info.hasObjectId);
+    EXPECT_FALSE(info.objectIdentifierIsNumeric);
+    EXPECT_EQ(info.objectNamespaceIndex, 3) << "namespace index not parsed";
+    EXPECT_EQ(info.objectIdentifierString, "My.Object");
+    EXPECT_EQ(objectNodeIdString(info), "ns=3;s=My.Object");
+}
+
+TEST(LinkParserTest, parseObjectNodeId_numeric) {
+    linkInfo info;
+    info.namespaceIndex = 2;
+    parseObjectNodeId("ns=0;i=2253", info);
+    EXPECT_TRUE(info.hasObjectId);
+    EXPECT_TRUE(info.objectIdentifierIsNumeric);
+    EXPECT_EQ(info.objectNamespaceIndex, 0);
+    EXPECT_EQ(info.objectIdentifierNumber, 2253u);
+    EXPECT_EQ(objectNodeIdString(info), "ns=0;i=2253");
+}
+
+TEST(LinkParserTest, parseObjectNodeId_defaultNamespace) {
+    linkInfo info;
+    info.namespaceIndex = 4;
+    parseObjectNodeId("s=Obj", info);
+    EXPECT_EQ(info.objectNamespaceIndex, 4) << "namespace index of the method not used as default";
+    EXPECT_EQ(objectNodeIdString(info), "ns=4;s=Obj");
+}
+
+TEST(LinkParserTest, parseObjectNodeId_stringWithSemicolon) {
+    linkInfo info;
+    parseObjectNodeId("ns=1;s=a;b=c", info);
+    EXPECT_EQ(info.objectIdentifierString, "a;b=c") << "string identifier cut at separator";
+}
+
+TEST(LinkParserTest, parseObjectNodeId_errors) {
+    linkInfo info;
+    EXPECT_THROW(parseObjectNodeId("", info), std::runtime_error);
+    EXPECT_THROW(parseObjectNodeId("ns=2", info), std::runtime_error);
+    EXPECT_THROW(parseObjectNodeId("ns=x;s=Obj", info), std::runtime_error);
+    EXPECT_THROW(parseObjectNodeId("ns=2;g=Obj", info), std::runtime_error);
+    EXPECT_THROW(parseObjectNodeId("i=abc", info), std::runtime_error);
+    EXPECT_THROW(parseObjectNodeId("s=", info), std::runtime_error);
+    EXPECT_FALSE(info.hasObjectId);
+}
+
 } // namespace

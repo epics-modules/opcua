@@ -173,6 +173,49 @@ nodeSpecString (const linkInfo &info)
     return s.str();
 }
 
+void
+parseObjectNodeId (const std::string &str, linkInfo &info)
+{
+    std::string rest(str);
+    epicsUInt16 ns = info.namespaceIndex;
+
+    if (rest.compare(0, 3, "ns=") == 0) {
+        size_t sep = rest.find(';');
+        if (sep == std::string::npos)
+            throw std::runtime_error(SB() << "expected ';' after namespace index in '" << str << "'");
+        std::string nsstr(rest.substr(3, sep - 3));
+        if (nsstr.empty() || epicsParseUInt16(nsstr.c_str(), &ns, 0, nullptr))
+            throw std::runtime_error(SB() << "error converting '" << nsstr << "' to UInt16");
+        rest = rest.substr(sep + 1);
+    }
+
+    if (rest.compare(0, 2, "s=") == 0 && rest.length() > 2) {
+        info.objectIdentifierString = rest.substr(2);
+        info.objectIdentifierIsNumeric = false;
+    } else if (rest.compare(0, 2, "i=") == 0) {
+        std::string idstr(rest.substr(2));
+        if (idstr.empty() || epicsParseUInt32(idstr.c_str(), &info.objectIdentifierNumber, 0, nullptr))
+            throw std::runtime_error(SB() << "error converting '" << idstr << "' to UInt32");
+        info.objectIdentifierIsNumeric = true;
+    } else {
+        throw std::runtime_error(SB() << "invalid object node id '" << str
+                                 << "' (expected [ns=<index>;]s=<string> or [ns=<index>;]i=<number>)");
+    }
+    info.objectNamespaceIndex = ns;
+    info.hasObjectId = true;
+}
+
+std::string
+objectNodeIdString (const linkInfo &info)
+{
+    std::string s = "ns=" + std::to_string(info.objectNamespaceIndex) + ";";
+    if (info.objectIdentifierIsNumeric)
+        s += "i=" + std::to_string(info.objectIdentifierNumber);
+    else
+        s += "s=" + info.objectIdentifierString;
+    return s;
+}
+
 std::unique_ptr<linkInfo>
 parseLink (dbCommon *prec, const DBEntry &ent)
 {

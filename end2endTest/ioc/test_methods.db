@@ -35,6 +35,30 @@ record(ai, "MethMultiplyWocProduct") {
     field(INP,  "@MethMultiplyWoc element=product")
 }
 
+# Same method, object configured through the OBJ field
+record(opcuaMethod, "MethMultiplyObj") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Multiply")
+    field(OBJ,  "ns=$(NS);s=Methods")
+}
+record(ao, "MethMultiplyObjA") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethMultiplyObj element=a")
+}
+record(ao, "MethMultiplyObjB") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethMultiplyObj element=b")
+}
+record(ai, "MethMultiplyObjProduct") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMultiplyObj element=product")
+}
+
+# Object set in both link and OBJ field (link wins, with a warning)
+record(opcuaMethod, "MethMultiplyObjBoth") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Multiply objs=Methods")
+    field(OBJ,  "ns=$(NS);s=Elsewhere")
+}
+
 # Divide(a, b) -> quotient: method returning a bad status
 record(opcuaMethod, "MethDivide") {
     field(INP,  "@$(SESS) ns=$(NS);s=Methods.Divide")
@@ -151,6 +175,11 @@ record(ai, "MethErrNoElement") {
 # Option that is not valid for a method record
 record(opcuaMethod, "MethErrOption") {
     field(INP,  "@$(SESS) ns=$(NS);s=Methods.Multiply sampling=100")
+}
+# Invalid OBJ field
+record(opcuaMethod, "MethErrObj") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.Multiply")
+    field(OBJ,  "ns=$(NS);x=Methods")
 }
 # Argument that the method does not have
 record(ai, "MethErrArgName") {
