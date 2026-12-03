@@ -436,7 +436,11 @@ DataElementOpen62541Node::updateDataInStruct (void *container, std::shared_ptr<D
                     *reinterpret_cast<UA_UInt32 *>(container) = pelem->index;
                 }
                 memcpy(memberData, data, memberType->memSize);
-                UA_free(data);
+                // The content now belongs to the member: free only the (now empty) element
+                // inside the library, as UA_free may expand to this module's free(),
+                // which uses a different heap with MinGW
+                UA_init(data, memberType);
+                UA_delete(data, memberType);
             } else {
                 // array or optional scalar: move content
                 void **memberDataPtr;
