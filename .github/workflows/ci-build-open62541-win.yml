@@ -54,7 +54,8 @@ jobs:
       BCFG: ${{ matrix.configuration }}
       BASE: ${{ matrix.base }}
       OPEN62541: ${{ matrix.open62541 }}
-      CHOCO: openssl
+      # OpenSSL comes preinstalled on the runner image (C:/Program Files/OpenSSL)
+      # (installing it through choco hangs on downloads from slproweb.com)
     strategy:
       fail-fast: false
       matrix:
