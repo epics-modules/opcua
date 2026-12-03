@@ -117,6 +117,21 @@ jobs:
     - name: Download and compile open62541 client
       run: |
         python3 .ci-local/install-open62541.py
+    # Base branches (e.g. 7.0) move: the Base cache key needs the current commit
+    # (ci-scripts reuses a cached dependency without fetching)
+    - name: Get EPICS Base commit for cache key
+      id: base-commit
+      shell: bash
+      run: |
+        sha=$(git ls-remote https://github.com/epics-base/epics-base.git "refs/heads/$BASE" "refs/tags/$BASE" | head -1 | cut -f1 || true)
+        echo "sha=${sha:-unknown-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+    - name: Cache EPICS Base and gtest builds
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/base-${{ env.BASE }}
+          ~/.cache/gtest-${{ env.GTEST }}
+        key: epics-deps-${{ matrix.os }}-${{ env.CMP }}-${{ env.BCFG }}-base-${{ env.BASE }}-${{ steps.base-commit.outputs.sha }}-gtest-${{ env.GTEST }}-${{ hashFiles('.ci-local/base.patch', '.ci/cue.py') }}
     - name: Prepare build dependencies
       run: |
         python3 .ci/cue.py prepare
@@ -157,6 +172,7 @@ jobs:
       BCFG: ${{ matrix.configuration }}
       BASE: ${{ matrix.base }}
       OPEN62541: ${{ matrix.open62541 }}
+      OPENSSL3_PKG: mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst
     strategy:
       fail-fast: false
       matrix:
@@ -219,15 +235,36 @@ jobs:
     - name: Install OpenSSL 3 (for open62541)
       run: |
         mkdir -p /opt/openssl3
-        curl -fsSL --retry 3 https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst \
+        curl -fsSL --retry 3 https://repo.msys2.org/mingw/ucrt64/$OPENSSL3_PKG \
           | tar --zstd -x -C /opt/openssl3
         echo "OPENSSL_ROOT_DIR=$(cygpath -m /opt/openssl3/ucrt64)" >> $GITHUB_ENV
     - uses: actions/checkout@v6
       with:
         submodules: true
+    # MSYS2 is a rolling distribution: the cache keys include the GCC version.
+    # Base branches (e.g. 7.0) move: the Base cache key needs the current commit
+    # (ci-scripts reuses a cached dependency without fetching)
+    - name: Get GCC version and EPICS Base commit for cache keys
+      id: base-commit
+      run: |
+        echo "gcc=$(gcc -dumpfullversion)" >> "$GITHUB_OUTPUT"
+        sha=$(git ls-remote https://github.com/epics-base/epics-base.git "refs/heads/$BASE" "refs/tags/$BASE" | head -1 | cut -f1 || true)
+        echo "sha=${sha:-unknown-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+    - name: Cache open62541 installation
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/open62541
+        key: open62541-${{ matrix.os }}-${{ env.CMP }}-gcc${{ steps.base-commit.outputs.gcc }}-${{ env.OPENSSL3_PKG }}-${{ env.OPEN62541 }}-${{ hashFiles('.ci-local/install-open62541.py') }}
     - name: Download and compile open62541 client
       run: |
         python3 .ci-local/install-open62541.py
+    - name: Cache EPICS Base and gtest builds
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/base-${{ env.BASE }}
+          ~/.cache/gtest-${{ env.GTEST }}
+        key: epics-deps-${{ matrix.os }}-${{ env.CMP }}-gcc${{ steps.base-commit.outputs.gcc }}-${{ env.BCFG }}-base-${{ env.BASE }}-${{ steps.base-commit.outputs.sha }}-gtest-${{ env.GTEST }}-${{ hashFiles('.ci-local/base.patch', '.ci/cue.py') }}
     - name: Prepare build dependencies
       run: |
         python3 .ci/cue.py prepare

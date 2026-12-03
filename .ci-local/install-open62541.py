@@ -40,6 +40,15 @@ OPEN62541_SHRLIB_DIR = $(OPEN62541)/bin
 OPEN62541_USE_CRYPTO = YES
 OPEN62541_USE_XMLPARSER = YES'''.format(installdir))
 
+    # The installation may have been restored from the GitHub Actions cache
+    version_marker = os.path.join(installdir, 'installed_version')
+    if os.path.exists(version_marker):
+        with open(version_marker) as f:
+            if f.read().strip() == version:
+                print('Found open62541 v{0} installed in {1} (from cache)'.format(version, installdir))
+                sys.exit(0)
+        shutil.rmtree(installdir)
+
     try:
         os.makedirs(sourcedir)
         os.makedirs(cue.toolsdir)
@@ -104,5 +113,8 @@ OPEN62541_USE_XMLPARSER = YES'''.format(installdir))
 
     sp.check_call(cmake_args, cwd=builddir)
 
-    sp.check_call(['cmake', '--build', '.', '--config', 'RelWithDebInfo'], cwd=builddir)
+    sp.check_call(['cmake', '--build', '.', '--config', 'RelWithDebInfo', '--parallel'], cwd=builddir)
     sp.check_call(['cmake', '--install', '.', '--config', 'RelWithDebInfo'], cwd=builddir)
+
+    with open(version_marker, 'w') as f:
+        f.write(version + '\n')

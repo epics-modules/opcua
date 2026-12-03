@@ -137,9 +137,29 @@ jobs:
     - uses: actions/checkout@v6
       with:
         submodules: true
+    - name: Cache open62541 installation
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/open62541
+        key: open62541-${{ matrix.os }}-${{ env.CMP }}-${{ env.OPEN62541 }}-${{ hashFiles('.ci-local/install-open62541.py') }}
     - name: Download and compile open62541 client
       run: |
         python .ci-local/install-open62541.py
+    # Base branches (e.g. 7.0) move: the Base cache key needs the current commit
+    # (ci-scripts reuses a cached dependency without fetching)
+    - name: Get EPICS Base commit for cache key
+      id: base-commit
+      shell: bash
+      run: |
+        sha=$(git ls-remote https://github.com/epics-base/epics-base.git "refs/heads/$BASE" "refs/tags/$BASE" | head -1 | cut -f1 || true)
+        echo "sha=${sha:-unknown-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+    - name: Cache EPICS Base and gtest builds
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/base-${{ env.BASE }}
+          ~/.cache/gtest-${{ env.GTEST }}
+        key: epics-deps-${{ matrix.os }}-${{ env.CMP }}-${{ env.BCFG }}-base-${{ env.BASE }}-${{ steps.base-commit.outputs.sha }}-gtest-${{ env.GTEST }}-${{ hashFiles('.ci-local/base.patch', '.ci/cue.py') }}
     - name: Prepare build dependencies
       run: |
         python .ci/cue.py prepare

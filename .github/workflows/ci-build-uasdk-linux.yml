@@ -125,6 +125,23 @@ jobs:
       id: install-sdk
       run: |
         python .ci-local/install-sdk.py
+    # Base branches (e.g. 7.0) move: the Base cache key needs the current commit
+    # (ci-scripts reuses a cached dependency without fetching)
+    - name: Get EPICS Base commit for cache key
+      id: base-commit
+      if: steps.install-sdk.outputs.skip != 'true'
+      shell: bash
+      run: |
+        sha=$(git ls-remote https://github.com/epics-base/epics-base.git "refs/heads/$BASE" "refs/tags/$BASE" | head -1 | cut -f1 || true)
+        echo "sha=${sha:-unknown-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
+    - name: Cache EPICS Base and gtest builds
+      if: steps.install-sdk.outputs.skip != 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/base-${{ env.BASE }}
+          ~/.cache/gtest-${{ env.GTEST }}
+        key: epics-deps-${{ matrix.os }}-${{ env.CMP }}-${{ env.BCFG }}-base-${{ env.BASE }}-${{ steps.base-commit.outputs.sha }}-gtest-${{ env.GTEST }}-${{ hashFiles('.ci-local/base.patch', '.ci/cue.py') }}
     - name: Prepare build dependencies
       if: steps.install-sdk.outputs.skip != 'true'
       run: |
