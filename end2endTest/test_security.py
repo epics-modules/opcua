@@ -30,7 +30,14 @@ from security_certs import (
     SecurityTestCertificates,
     create_test_certificates,
 )
-from test_opcua import DiagIOC, caget, wait_for_change, wait_for_server_value, wait_for_value
+from test_opcua import (
+    DiagIOC,
+    caget,
+    fresh_ca_context,
+    wait_for_change,
+    wait_for_server_value,
+    wait_for_value,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -185,6 +192,7 @@ def start_secure(monkeypatch, tmp_path) -> Generator[Callable[[ServerSecurity, I
     exe_suffix = ".exe" if sys.platform == "win32" else ""
     executable = REPO_ROOT / "bin" / os.environ["EPICS_HOST_ARCH"] / f"opcuaTestIoc{exe_suffix}"
 
+    fresh_ca_context()
     iocs = []
     with ExitStack() as stack:
         def start(server_sec: ServerSecurity, ioc_sec: IocSecurity) -> tuple[OpcuaTestServer, DiagIOC]:

@@ -18,7 +18,7 @@ import epics
 import pytest
 import run_iocsh.ioc
 from opcua_test_server import OpcuaTestServer
-from epics import caput, PV
+from epics import caput, get_pv
 from run_iocsh import IOC
 
 if sys.platform == "win32":
@@ -42,6 +42,19 @@ def caget(pv_name, **kwargs):
     """
     kwargs.setdefault("use_monitor", False)
     return epics.caget(pv_name, **kwargs)
+
+
+def fresh_ca_context() -> None:
+    """Drop all CA channels (and the CA context) of previous tests.
+
+    Channels to the previous test's IOC are disconnected when that IOC exits,
+    and CA searches for them with an increasing back-off: a new IOC would
+    only be found after several seconds. Fresh channels find it immediately.
+
+    Tests must create PV objects with get_pv() (not PV()): only cached PVs are
+    disconnected here, a PV() object outliving its CA context crashes pyepics.
+    """
+    epics.ca.clear_cache()
 
 
 def dump_threads(pid: int) -> None:
@@ -107,6 +120,7 @@ def test_inst(monkeypatch, tmp_path) -> Generator[tuple[OpcuaTestServer, IOC]]:
     # Session debug output (only shown for failing tests)
     monkeypatch.setenv("OPCUA_DEBUG", os.environ.get("OPCUA_DEBUG", "1"))
 
+    fresh_ca_context()
     ioc = DiagIOC(str(script), executable=str(OPCUA_TEST_IOC))
     try:
         with OpcuaTestServer() as server, ioc:
@@ -285,7 +299,7 @@ class TestVariable:
 
     def test_timestamps(self, test_inst) -> None:
         server, _ = test_inst
-        pv = PV("VarCheckStaticTimeStamp")
+        pv = get_pv("VarCheckStaticTimeStamp")
         pv.get()
         expected_ts = server.fixed_time.timestamp()
         assert pv.timestamp == pytest.approx(expected_ts, abs=1)
@@ -305,12 +319,12 @@ class TestVariable:
 
 class TestNegative:
     def test_bad_var_name(self, test_inst) -> None:
-        pv = PV("BadVarName")
+        pv = get_pv("BadVarName")
         pv.get()
         assert pv.severity == 3
 
     def test_wrong_datatype(self, test_inst) -> None:
-        pv = PV("VarNotBoolean")
+        pv = get_pv("VarNotBoolean")
         pv.get()
         assert pv.severity == 3
 
