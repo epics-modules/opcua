@@ -257,8 +257,14 @@ static size_t printByteString(const UA_ByteString& byteString, char* encoded, si
 static int parseByteString(UA_ByteString& byteString, const char* encoded, int len)
 {
     UA_ByteString_clear(&byteString);
-    byteString.data = static_cast<UA_Byte*>(UA_malloc(len+1/2)); // can never be longer
-    if (!byteString.data) return -1;
+    if (len <= 0) {
+        byteString.data = static_cast<UA_Byte*>(UA_EMPTY_ARRAY_SENTINEL);
+        return 0;
+    }
+    // Allocated by the library (not with UA_malloc, which may expand to this module's
+    // malloc), as it is freed by the library. The result can never be longer than the input.
+    if (UA_ByteString_allocBuffer(&byteString, static_cast<size_t>(len)) != UA_STATUSCODE_GOOD)
+        return -1;
     int l = 0;
     bool firstDigit = true;
     while (len--) {
@@ -953,6 +959,7 @@ DataElementOpen62541Leaf::writeScalar (const char *value, epicsUInt32 len, dbCom
                 markAsDirty();
                 ret = 0;
             }
+            UA_ByteString_clear(&val);
             break;
         }
         case UA_DATATYPEKIND_BOOLEAN:
@@ -1086,7 +1093,10 @@ DataElementOpen62541Leaf::writeScalar (const char *value, epicsUInt32 len, dbCom
                 if (switchfield > 0) {
                     memcpy(static_cast<char*>(p) + type->members[switchfield-1].padding,
                         outgoingData.data, outgoingData.type->memSize);
-                    UA_free(outgoingData.data);
+                    // The content now belongs to the union: free only the (now empty)
+                    // value inside the library, as UA_free may expand to this module's free()
+                    UA_init(outgoingData.data, outgoingData.type);
+                    UA_Variant_clear(&outgoingData);
                 }
                 UA_Variant_setScalar(&outgoingData, p, type);
                 status = UA_STATUSCODE_GOOD;
@@ -1126,10 +1136,13 @@ DataElementOpen62541Leaf::dbgWriteArray (const epicsUInt32 targetSize, const std
 static inline
 UA_String UA_StringNCopy(const char *src, size_t maxlength)
 {
+    // Allocated by the library (not with UA_malloc, which may expand to this module's
+    // malloc), as it is freed by the library
     UA_String s;
-    s.length = src ? strnlen(src, maxlength) : 0;
-    s.data = s.length ? static_cast<UA_Byte*>(UA_malloc(s.length)) : nullptr;
-    if (s.data) memcpy(s.data, src, s.length);
+    UA_String_init(&s);
+    size_t length = src ? strnlen(src, maxlength) : 0;
+    if (length && UA_ByteString_allocBuffer(&s, length) == UA_STATUSCODE_GOOD)
+        memcpy(s.data, src, length);
     return s;
 }
 
