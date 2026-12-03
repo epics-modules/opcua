@@ -8,12 +8,6 @@
  *  Author: Ralph Lange <ralph.lange@gmx.de>
  */
 
-#define epicsExportSharedSymbols
-#include "MethodUaSdk.h"
-#include "DataElementUaSdk.h"
-#include "RecordConnector.h"
-#include "SessionUaSdk.h"
-
 #include <iostream>
 #include <memory>
 #include <string>
@@ -27,6 +21,14 @@
 
 #include <errlog.h>
 #include <epicsTime.h>
+#include <epicsThread.h>
+#include <epicsEvent.h>
+
+#define epicsExportSharedSymbols
+#include "MethodUaSdk.h"
+#include "DataElementUaSdk.h"
+#include "RecordConnector.h"
+#include "SessionUaSdk.h"
 
 namespace DevOpcua {
 
