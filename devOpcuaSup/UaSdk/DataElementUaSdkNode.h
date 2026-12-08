@@ -19,9 +19,12 @@
 #include <memory>
 
 #include <uabinarydecoder.h>
+#include <uaextensionobject.h>
 #include <uagenericstructurevalue.h>
 #include <uastructurefield.h>
 #include <uavariant.h>
+
+#include <epicsMutex.h>
 
 #include "DataElementUaSdk.h"
 
@@ -54,16 +57,29 @@ private:
     virtual bool isDirty() const override { return true; }
     virtual void markAsDirty() override {}
 
-    /** @brief Update for a child element, held back until the data timestamp is known. */
+    /**
+     * @brief Update for a child element, collected while decoding.
+     *
+     * Updates are delivered after decoding has finished (and the cache lock has been released):
+     * this makes the data timestamp available to all members, delivers nothing for malformed data,
+     * and avoids taking the record locks while holding the cache lock.
+     */
     struct PendingUpdate
     {
         std::shared_ptr<DataElementUaSdk> pelem;
         UaVariant value;
         ProcessReason reason;
-        DataElementUaSdkNode *owner; /**< node whose structure contains the member */
-        int missingIndex;            /**< >= 0: absent member (index into owner's definition), value unused */
+        bool missing;                /**< absent member: value unused, deliver an empty value of the type below */
+        OpcUa_BuiltInType missingType;
+        bool missingArray;
     };
     using UpdateSink = std::vector<PendingUpdate>;
+
+    /** @brief Map the incoming data to the child elements, collecting their updates (needs the cache lock). */
+    void collectIncomingData(const UaVariant &value,
+                             ProcessReason reason,
+                             const std::string *timefrom,
+                             UpdateSink &pending);
 
     /**
      * @brief Decode the binary encoded body of this node's structure, pushing the members
@@ -75,35 +91,54 @@ private:
      *
      * @param decoder  binary decoder, positioned at the start of the structure
      * @param reason  process reason for the child elements
-     * @param deferred  if not null, collect the updates (instead of delivering them)
+     * @param pending  collects the updates for the child elements
      * @return status of decoding (bad: data malformed)
      */
-    OpcUa_StatusCode decodeStructure(UaBinaryDecoder &decoder, ProcessReason reason, UpdateSink *deferred);
+    OpcUa_StatusCode decodeStructure(UaBinaryDecoder &decoder, ProcessReason reason, UpdateSink &pending);
     /** @brief Decode a nested structure (member of the parent) into this node. */
     OpcUa_StatusCode decodeNestedStructure(UaBinaryDecoder &decoder,
                                            const UaStructureDefinition &memberDefinition,
                                            ProcessReason reason,
-                                           UpdateSink *deferred);
+                                           UpdateSink &pending);
     /** @brief Decode a structure that has no element in the tree, discarding the data. */
     static OpcUa_StatusCode skipStructure(UaBinaryDecoder &decoder, const UaStructureDefinition &def);
 
-    /** @brief Deliver (or collect) the update for a child element, taking over the value. */
-    void deliver(const std::shared_ptr<DataElementUaSdk> &pelem,
-                 UaVariant &value,
-                 ProcessReason reason,
-                 UpdateSink *deferred);
-    void deliverMissing(const std::shared_ptr<DataElementUaSdk> &pelem, int index, UpdateSink *deferred);
+    /** @brief Collect the update for a child element, taking over the value. */
+    static void deliver(const std::shared_ptr<DataElementUaSdk> &pelem,
+                        UaVariant &value,
+                        ProcessReason reason,
+                        UpdateSink &pending);
+    /** @brief Collect the update for a child element whose member is absent (needs the cache lock). */
+    void deliverMissing(const std::shared_ptr<DataElementUaSdk> &pelem, int index, UpdateSink &pending);
+    /** @brief Deliver the collected updates (without holding the cache lock). */
+    static void deliverPending(UpdateSink &pending);
 
     /** @brief Fallback dissection of an already decoded structure (non-binary encodings). */
-    void dissectStructure(const UaGenericStructureValue &genericStruct, ProcessReason reason);
-    void setMissingMember(const std::shared_ptr<DataElementUaSdk> &pelem, int index);
+    void dissectStructure(const UaGenericStructureValue &genericStruct, ProcessReason reason, UpdateSink &pending);
 
     /**
      * @brief Create the outgoing data from the current value and the changes of the child elements.
      *
      * @param current  current value of this node (for nested structures provided by the parent)
+     * @param memberDefinition  definition of a nested structure (from the parent's definition),
+     *                          nullptr to use the definition of the value's encoding type
      */
-    const UaVariant &buildOutgoingData(const UaVariant &current);
+    const UaVariant &buildOutgoingData(const UaVariant &current, const UaStructureDefinition *memberDefinition);
+
+    /** @brief Clear the cached definition and everything derived from it (needs the cache lock). */
+    void clearCache();
+    /**
+     * @brief Use the structure definition for a value's encoding type (needs the cache lock).
+     *
+     * Looks up the definition when there is none cached or the value's encoding type differs
+     * from the cached one (values of abstract types may change their concrete type),
+     * clearing the caches derived from the previous definition.
+     *
+     * @return false if no definition was found (error logged)
+     */
+    bool useDefinition(const UaExtensionObject &extensionObject);
+    /** @brief Use the definition of a nested structure member (provided by the parent, needs the cache lock). */
+    void useMemberDefinition(const UaStructureDefinition &memberDefinition);
 
     void createMap(const std::string *timefrom = nullptr);
     void createMap(const UaLocalizedText&);
@@ -114,12 +149,20 @@ private:
     std::vector<std::weak_ptr<DataElementUaSdk>> elements;
     std::unordered_map<int, std::weak_ptr<DataElementUaSdk>> elementMap;
     UaStructureDefinition definition; /**< cache of structure definition */
+    UaNodeId definitionEncodingId; /**< encoding type the definition was looked up for (null: from the parent) */
     std::vector<UaStructureField> fields;                         /**< cache of the definition's members */
     std::vector<bool> nestedStructure;                             /**< member is a (scalar, non-union) structure */
     std::vector<OpcUa_BuiltInType> simpleType; /**< type of a member that is read directly (or OpcUaType_Null) */
     std::vector<std::weak_ptr<DataElementUaSdk>> memberElements; /**< child element per member (if any) */
     int timesrc;
     bool mapped;
+    size_t pendingSizeHint = 0; /**< number of updates collected last time (avoids growing the list) */
+    /**
+     * Protects the map and the caches above, which are used by the client thread (incoming data),
+     * the record threads (outgoing data) and the session thread (state changes).
+     * Lock order: parent node before child node; never held while delivering updates to the leaves.
+     */
+    mutable epicsMutex cacheLock;
 };
 
 }

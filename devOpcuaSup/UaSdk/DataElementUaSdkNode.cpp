@@ -293,8 +293,67 @@ DataElementUaSdkNode::show (const int level, const unsigned int indent) const
 }
 
 void
+DataElementUaSdkNode::clearCache ()
+{
+    elementMap.clear();
+    mapped = false;
+    definition.clear();
+    definitionEncodingId.clear();
+    timesrc = -1;
+    fields.clear();
+    nestedStructure.clear();
+    simpleType.clear();
+    memberElements.clear();
+}
+
+bool
+DataElementUaSdkNode::useDefinition (const UaExtensionObject &extensionObject)
+{
+    // Values of an abstract type (e.g. Structure or BaseDataType) may change their concrete type
+    const UaNodeId encodingTypeId = extensionObject.encodingTypeId();
+    if (!definition.isNull() && !definitionEncodingId.isNull() && definitionEncodingId == encodingTypeId)
+        return true;
+    const UaStructureDefinition def = pitem->structureDefinition(encodingTypeId);
+    if (def.isNull()) {
+        errlogPrintf("Cannot get a structure definition for item %s element %s (dataTypeId %s "
+                     "encodingTypeId %s) - no access to type dictionary?\n",
+                     pitem->nodeid->toString().toUtf8(),
+                     name.c_str(),
+                     extensionObject.dataTypeId().toString().toUtf8(),
+                     encodingTypeId.toString().toUtf8());
+        return false;
+    }
+    if (!definition.isNull()) {
+        if (debug())
+            std::cerr << pitem->recConnector->getRecordName() << " element " << name
+                      << " structure type changed (encodingTypeId " << encodingTypeId.toString().toUtf8()
+                      << ") - remapping child elements" << std::endl;
+        clearCache();
+    }
+    definition = def;
+    definitionEncodingId = encodingTypeId;
+    return true;
+}
+
+void
+DataElementUaSdkNode::useMemberDefinition (const UaStructureDefinition &memberDefinition)
+{
+    if (!definition.isNull() && definitionEncodingId.isNull()
+        && definition.dataTypeId() == memberDefinition.dataTypeId())
+        return;
+    // The parent's structure type has changed (or the definition was looked up for a value)
+    if (!definition.isNull())
+        clearCache();
+    definition = memberDefinition;
+}
+
+void
 DataElementUaSdkNode::createMap (const std::string *timefrom)
 {
+    // Without a definition the map would stay empty for good
+    if (definition.isNull())
+        return;
+
     if (debug() >= 5)
         std::cout << " ** creating index-to-element map for child elements" << std::endl;
 
@@ -390,12 +449,27 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
                                        const std::string *timefrom,
                                        const UaNodeId *typeId)
 {
-    incomingData = value;
-
     if (debug() >= 5)
         std::cout << "Element " << name << " splitting structured data to " << elements.size() << " child elements"
                   << std::endl;
 
+    UpdateSink pending;
+    {
+        Guard G(cacheLock);
+        incomingData = value; // also read by buildOutgoingData()
+        pending.reserve(pendingSizeHint);
+        collectIncomingData(value, reason, timefrom, pending);
+        pendingSizeHint = pending.size();
+    }
+    deliverPending(pending);
+}
+
+void
+DataElementUaSdkNode::collectIncomingData (const UaVariant &value,
+                                           ProcessReason reason,
+                                           const std::string *timefrom,
+                                           UpdateSink &pending)
+{
     switch (value.type()) {
     case OpcUaType_ExtensionObject: {
         UaExtensionObject extensionObject;
@@ -403,18 +477,8 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
         if (extensionObject.encoding() == UaExtensionObject::EncodeableObject)
             extensionObject.changeEncoding(UaExtensionObject::Binary);
 
-        if (definition.isNull()) {
-            definition = pitem->structureDefinition(extensionObject.encodingTypeId());
-            if (definition.isNull()) {
-                errlogPrintf("Cannot get a structure definition for item %s element %s (dataTypeId %s "
-                             "encodingTypeId %s) - no access to type dictionary?\n",
-                             pitem->nodeid->toString().toUtf8(),
-                             name.c_str(),
-                             extensionObject.dataTypeId().toString().toUtf8(),
-                             extensionObject.encodingTypeId().toString().toUtf8());
-                return;
-            }
-        }
+        if (!useDefinition(extensionObject))
+            return;
 
         if (!mapped)
             createMap(timefrom);
@@ -427,10 +491,12 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
             const int unionIndex = genericUnion.switchValue() - 1;
             for (const auto &it : elementMap) {
                 auto pelem = it.second.lock();
-                if (it.first == unionIndex)
-                    pelem->setIncomingData(genericUnion.value(), reason);
-                else
-                    setMissingMember(pelem, it.first);
+                if (it.first == unionIndex) {
+                    UaVariant memberValue(genericUnion.value());
+                    deliver(pelem, memberValue, reason, pending);
+                } else {
+                    deliverMissing(pelem, it.first, pending);
+                }
             }
         } else if (extensionObject.encoding() == UaExtensionObject::Binary) {
             // Decode the body directly into the child elements
@@ -441,10 +507,7 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
             UaBinaryDecoder decoder;
             OpcUa_StatusCode status = decoder.create(body).statusCode();
             if (OpcUa_IsGood(status)) {
-                // Leaf updates are held back until the data timestamp (member) has been decoded
-                UpdateSink pending;
-                const bool deferUpdates = (timefrom && timesrc >= 0);
-                status = decodeStructure(decoder, reason, deferUpdates ? &pending : nullptr);
+                status = decodeStructure(decoder, reason, pending);
                 // Without error reports from readField() (older UA SDKs), a member that failed to decode
                 // makes the following members being read from the wrong position: in most cases,
                 // this either fails later or leaves part of the body unread
@@ -454,14 +517,9 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
                         && position != static_cast<OpcUa_UInt32>(body.length()))
                         status = OpcUa_BadDecodingError;
                 }
-                if (OpcUa_IsGood(status)) {
-                    for (auto &u : pending) {
-                        if (u.missingIndex >= 0)
-                            u.owner->setMissingMember(u.pelem, u.missingIndex);
-                        else
-                            u.pelem->takeIncomingData(u.value, u.reason);
-                    }
-                }
+                // Malformed data: deliver nothing (instead of a mix of new and old member values)
+                if (OpcUa_IsBad(status))
+                    pending.clear();
                 decoder.clear();
             }
             body.detach();
@@ -475,7 +533,7 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
             UaGenericStructureValue genericStruct(extensionObject, definition);
             if (timefrom && timesrc >= 0)
                 pitem->tsData = epicsTimeFromUaVariant(genericStruct.value(timesrc));
-            dissectStructure(genericStruct, reason);
+            dissectStructure(genericStruct, reason, pending);
         }
         break;
     }
@@ -496,7 +554,7 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
                 memberValue.setString(localizedText.text());
                 break;
             }
-            pelem->setIncomingData(memberValue, reason);
+            deliver(pelem, memberValue, reason, pending);
         }
         break;
     }
@@ -517,7 +575,7 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
                 memberValue.setString(qualifiedName.name());
                 break;
             }
-            pelem->setIncomingData(memberValue, reason);
+            deliver(pelem, memberValue, reason, pending);
         }
         break;
     }
@@ -530,7 +588,7 @@ DataElementUaSdkNode::setIncomingData (const UaVariant &value,
 }
 
 OpcUa_StatusCode
-DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason reason, UpdateSink *deferred)
+DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason reason, UpdateSink &pending)
 {
     // Same decoding as UaGenericStructureValue::decode()
     OpcUa_StatusCode status = checkNestingDepth(decoder, 0);
@@ -553,7 +611,7 @@ DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason r
             bit <<= 1;
             if (!present) {
                 if (pelem)
-                    deliverMissing(pelem, i, deferred);
+                    deliverMissing(pelem, i, pending);
                 continue;
             }
         }
@@ -565,7 +623,7 @@ DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason r
             }
             if (!pelem->isLeaf()) {
                 status = std::static_pointer_cast<DataElementUaSdkNode>(pelem)
-                             ->decodeNestedStructure(decoder, field.structureDefinition(), reason, deferred);
+                             ->decodeNestedStructure(decoder, field.structureDefinition(), reason, pending);
                 continue;
             }
             // A leaf connected to a structure member gets the structure (as ExtensionObject)
@@ -590,7 +648,7 @@ DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason r
             continue;
         if (valueStatus == OpcUa_BadNoData) {
             if (pelem && field.isOptional())
-                deliverMissing(pelem, i, deferred);
+                deliverMissing(pelem, i, pending);
             continue;
         }
         if (valueStatus != OpcUa_Good)
@@ -598,7 +656,7 @@ DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason r
         if (i == timesrc)
             pitem->tsData = epicsTimeFromUaVariant(memberValue);
         if (pelem)
-            deliver(pelem, memberValue, reason, deferred);
+            deliver(pelem, memberValue, reason, pending);
     }
 
     decrementNestingDepth(decoder, 0);
@@ -609,8 +667,11 @@ OpcUa_StatusCode
 DataElementUaSdkNode::decodeNestedStructure (UaBinaryDecoder &decoder,
                                              const UaStructureDefinition &memberDefinition,
                                              ProcessReason reason,
-                                             UpdateSink *deferred)
+                                             UpdateSink &pending)
 {
+    // Called with the parent's cache lock held (lock order: parent before child)
+    Guard G(cacheLock);
+
     // The current value is provided by the parent when needed (see buildOutgoingData())
     incomingData.clear();
 
@@ -619,12 +680,11 @@ DataElementUaSdkNode::decodeNestedStructure (UaBinaryDecoder &decoder,
                   << std::endl;
 
     // The parent's definition includes the nested one - no need to query the session
-    if (definition.isNull())
-        definition = memberDefinition;
+    useMemberDefinition(memberDefinition);
     if (!mapped)
         createMap();
 
-    return decodeStructure(decoder, reason, deferred);
+    return decodeStructure(decoder, reason, pending);
 }
 
 OpcUa_StatusCode
@@ -668,55 +728,57 @@ void
 DataElementUaSdkNode::deliver (const std::shared_ptr<DataElementUaSdk> &pelem,
                                UaVariant &value,
                                ProcessReason reason,
-                               UpdateSink *deferred)
+                               UpdateSink &pending)
 {
-    if (deferred) {
-        deferred->push_back({pelem, UaVariant(), reason, this, -1});
-        // Move the data into the pending update (no deep copy)
-        deferred->back().value.attach(value);
-        value.detach();
-    } else {
-        pelem->takeIncomingData(value, reason);
+    pending.push_back({pelem, UaVariant(), reason, false, OpcUaType_Null, false});
+    // Move the data into the pending update (no deep copy)
+    pending.back().value.attach(value);
+    value.detach();
+}
+
+void
+DataElementUaSdkNode::deliverMissing (const std::shared_ptr<DataElementUaSdk> &pelem, int index, UpdateSink &pending)
+{
+    const UaStructureField field = definition.child(index);
+    const OpcUa_BuiltInType type = field.valueType();
+    const bool isArray = field.valueRank() != 0;
+    if (debug())
+        std::cerr << pitem->recConnector->getRecordName() << " element " << pelem->name
+                  << (definition.isUnion() ? " not taken choice " : " absent optional ") << variantTypeString(type)
+                  << (isArray ? " array" : " scalar") << std::endl;
+    pending.push_back({pelem, UaVariant(), ProcessReason::readFailure, true, type, isArray});
+}
+
+void
+DataElementUaSdkNode::deliverPending (UpdateSink &pending)
+{
+    for (auto &u : pending) {
+        if (u.missing) {
+            OpcUa_Variant fakeValue;
+            OpcUa_Variant_Initialize(&fakeValue);
+            fakeValue.Datatype = u.missingType;
+            fakeValue.ArrayType = u.missingArray;
+            u.pelem->setIncomingData(fakeValue, u.reason);
+        } else {
+            u.pelem->takeIncomingData(u.value, u.reason);
+        }
     }
 }
 
 void
-DataElementUaSdkNode::deliverMissing (const std::shared_ptr<DataElementUaSdk> &pelem, int index, UpdateSink *deferred)
-{
-    if (deferred)
-        deferred->push_back({pelem, UaVariant(), ProcessReason::readFailure, this, index});
-    else
-        setMissingMember(pelem, index);
-}
-
-void
-DataElementUaSdkNode::dissectStructure (const UaGenericStructureValue &genericStruct, ProcessReason reason)
+DataElementUaSdkNode::dissectStructure (const UaGenericStructureValue &genericStruct,
+                                        ProcessReason reason,
+                                        UpdateSink &pending)
 {
     for (const auto &it : elementMap) {
         auto pelem = it.second.lock();
         OpcUa_StatusCode stat = OpcUa_Good;
-        const UaVariant memberValue = genericStruct.value(it.first, &stat);
+        UaVariant memberValue = genericStruct.value(it.first, &stat);
         if (stat == OpcUa_Good)
-            pelem->setIncomingData(memberValue, reason);
+            deliver(pelem, memberValue, reason, pending);
         else if (stat == OpcUa_BadNoData)
-            setMissingMember(pelem, it.first);
+            deliverMissing(pelem, it.first, pending);
     }
-}
-
-void
-DataElementUaSdkNode::setMissingMember (const std::shared_ptr<DataElementUaSdk> &pelem, int index)
-{
-    const UaStructureField &field = definition.child(index);
-    OpcUa_Variant fakeValue;
-    OpcUa_Variant_Initialize(&fakeValue);
-    fakeValue.Datatype = field.valueType();
-    fakeValue.ArrayType = field.valueRank() != 0;
-    if (debug())
-        std::cerr << pitem->recConnector->getRecordName() << " element " << pelem->name
-                  << (definition.isUnion() ? " not taken choice " : " absent optional ")
-                  << variantTypeString((OpcUa_BuiltInType) fakeValue.Datatype)
-                  << (fakeValue.ArrayType ? " array" : " scalar") << std::endl;
-    pelem->setIncomingData(fakeValue, ProcessReason::readFailure);
 }
 
 void
@@ -736,30 +798,26 @@ DataElementUaSdkNode::setState (const ConnectionStatus state)
         pelem->setState(state);
     }
     if (state == ConnectionStatus::initialRead) {
-        elementMap.clear();
-        mapped = false;
-        definition.clear();
-        timesrc = -1;
-        fields.clear();
-        nestedStructure.clear();
-        simpleType.clear();
-        memberElements.clear();
+        Guard G(cacheLock);
+        clearCache();
     }
 }
 
 const UaVariant &
 DataElementUaSdkNode::getOutgoingData ()
 {
-    return buildOutgoingData(incomingData);
+    return buildOutgoingData(incomingData, nullptr);
 }
 
 const UaVariant &
-DataElementUaSdkNode::buildOutgoingData (const UaVariant &current)
+DataElementUaSdkNode::buildOutgoingData (const UaVariant &current, const UaStructureDefinition *memberDefinition)
 {
     if (debug() >= 4)
         std::cout << "Element " << name << " updating structured data from " << elements.size() << " child elements"
                   << std::endl;
 
+    // Lock order: parent before child (buildOutgoingData() of nested nodes), then the leaves' outgoingLock
+    Guard G(cacheLock);
     outgoingData = current;
     bool isdirty = false;
     switch (outgoingData.type()) {
@@ -769,20 +827,11 @@ DataElementUaSdkNode::buildOutgoingData (const UaVariant &current)
         if (extensionObject.encoding() == UaExtensionObject::EncodeableObject)
             extensionObject.changeEncoding(UaExtensionObject::Binary);
 
-        // Use the definition cached by the incoming data path (no type catalog query for every write);
-        // the cache is only read here, it is set and cleared by the client thread
-        UaStructureDefinition definition = this->definition;
-        if (definition.isNull())
-            definition = pitem->structureDefinition(extensionObject.encodingTypeId());
-        if (definition.isNull()) {
-            errlogPrintf("Cannot get a structure definition for item %s element %s (dataTypeId %s "
-                         "encodingTypeId %s) - no access to type dictionary?\n",
-                         pitem->nodeid->toString().toUtf8(),
-                         name.c_str(),
-                         extensionObject.dataTypeId().toString().toUtf8(),
-                         extensionObject.encodingTypeId().toString().toUtf8());
+        // Use the definition cached by the incoming data path (no type catalog query for every write)
+        if (memberDefinition)
+            useMemberDefinition(*memberDefinition);
+        else if (!useDefinition(extensionObject))
             return outgoingData;
-        }
 
         if (!mapped)
             createMap();
@@ -816,13 +865,18 @@ DataElementUaSdkNode::buildOutgoingData (const UaVariant &current)
                 {
                     Guard G(pelem->outgoingLock);
                     if (pelem->isDirty()) {
-                        if (pelem->isLeaf())
+                        if (pelem->isLeaf()) {
                             genericStruct.setField(it.first, pelem->getOutgoingData());
-                        else
+                        } else {
                             // Nested nodes do not keep their incoming value (see decodeNestedStructure())
+                            const UaStructureDefinition memberDefinition = fields[it.first].structureDefinition();
                             genericStruct.setField(it.first,
                                                    std::static_pointer_cast<DataElementUaSdkNode>(pelem)
-                                                       ->buildOutgoingData(genericStruct.value(it.first)));
+                                                       ->buildOutgoingData(genericStruct.value(it.first),
+                                                                           nestedStructure[it.first]
+                                                                               ? &memberDefinition
+                                                                               : nullptr));
+                        }
                         pelem->isdirty = false;
                         isdirty = true;
                         updated = true;
@@ -934,10 +988,15 @@ DataElementUaSdkNode::clearOutgoingData ()
 void
 DataElementUaSdkNode::requestRecordProcessing (const ProcessReason reason) const
 {
-    for (const auto &it : elementMap) {
-        auto pelem = it.second.lock();
-        pelem->requestRecordProcessing(reason);
+    std::vector<std::shared_ptr<DataElementUaSdk>> children;
+    {
+        Guard G(cacheLock);
+        children.reserve(elementMap.size());
+        for (const auto &it : elementMap)
+            children.push_back(it.second.lock());
     }
+    for (const auto &pelem : children)
+        pelem->requestRecordProcessing(reason);
 }
 
 epicsTime

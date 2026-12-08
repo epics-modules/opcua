@@ -121,6 +121,37 @@ TEST_F(StructureDissectTest, WriteNestedStructureMember)
             }
 }
 
+// A write between reconnect (caches cleared) and the initial read must not leave the node mapped
+// without a definition (no member would ever be updated again)
+TEST_F(StructureDissectTest, WriteBeforeInitialReadAfterReconnect)
+{
+    build("dissectWriteReconnect");
+    update();
+    waitForCallbacks();
+    ASSERT_EQ(0u, drainAndCheck());
+
+    item->setState(ConnectionStatus::initialRead);
+    ASSERT_EQ(0, connectors[leafIndex(1, 1, 1)]->writeScalar(static_cast<epicsFloat64>(42.0)));
+    _OpcUa_WriteValue wv;
+    OpcUa_WriteValue_Initialize(&wv);
+    item->copyAndClearOutgoingData(wv);
+    UaVariant out(wv.Value.Value);
+    OpcUa_WriteValue_Clear(&wv);
+
+    UaExtensionObject eo;
+    ASSERT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), out.toExtensionObject(eo));
+    UaGenericStructureValue root(eo, defs[0]);
+    OpcUa_Double val = -1.0;
+    EXPECT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good),
+              root.genericStructure(1).genericStructure(1).value(1).toDouble(val));
+    EXPECT_EQ(42.0, val) << "written member missing from the outgoing data";
+
+    update(ProcessReason::readComplete);
+    item->setState(ConnectionStatus::up);
+    waitForCallbacks();
+    EXPECT_EQ(0u, drainAndCheck()) << "leafs with missing or wrong data after the initial read";
+}
+
 TEST_F(StructureDissectTest, TimestampFromStructureMember)
 {
     useTimestampElement("ts");
@@ -387,6 +418,70 @@ TEST_F(StructureDissectMixedTest, WriteNestedMember)
     EXPECT_EQ(1, u.switchValue());
     EXPECT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), u.value().toDouble(dbl));
     EXPECT_EQ(4.5, dbl);
+}
+
+// A value of an abstract type (e.g. Structure) may change its concrete type:
+// the definition and the member map follow the type of the value
+TEST_F(StructureDissectMixedTest, ConcreteTypeChanges)
+{
+    build("dissectTypeChange");
+    update();
+    waitForCallbacks();
+    checkRecords();
+    const unsigned int lookupsBefore = stub->lookups;
+    const UaVariant original(dv.Value);
+
+    // Other { s: String, d: Double } (members d and s in a different order)
+    UaStructureDefinition other = definition("Other", 7020);
+    other.addChild(field("s", OpcUaType_String));
+    other.addChild(field("d", OpcUaType_Double));
+    stub->addDefinition(other);
+    {
+        UaGenericStructureValue value(other);
+        UaVariant v;
+        v.setString("other");
+        EXPECT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), value.setField(0, v));
+        v.setDouble(7.5);
+        EXPECT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), value.setField(1, v));
+        UaExtensionObject eo;
+        value.toExtensionObject(eo);
+        UaVariant var;
+        var.setExtensionObject(eo, OpcUa_True);
+        OpcUa_Variant_Clear(&dv.Value);
+        var.copyTo(&dv.Value);
+    }
+    update();
+    waitForCallbacks();
+    EXPECT_EQ(lookupsBefore + 1, stub->lookups) << "definition looked up for the new type";
+    epicsFloat64 dbl = -1.0;
+    char str[40] = "";
+    EXPECT_EQ(0, connectors[rD]->readScalar(&dbl));
+    EXPECT_EQ(7.5, dbl);
+    EXPECT_EQ(0, connectors[rS]->readScalar(str, sizeof(str)));
+    EXPECT_STREQ("other", str);
+
+    // Writing uses the definition of the new type
+    ASSERT_EQ(0, connectors[rD]->writeScalar(static_cast<epicsFloat64>(42.0)));
+    _OpcUa_WriteValue wv;
+    OpcUa_WriteValue_Initialize(&wv);
+    item->copyAndClearOutgoingData(wv);
+    UaVariant out(wv.Value.Value);
+    OpcUa_WriteValue_Clear(&wv);
+    EXPECT_EQ(lookupsBefore + 1, stub->lookups) << "structure definition queries when writing";
+    UaExtensionObject eo;
+    ASSERT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), out.toExtensionObject(eo));
+    EXPECT_TRUE(eo.encodingTypeId() == other.binaryEncodingId()) << "written value has the new type";
+    UaGenericStructureValue written(eo, other);
+    EXPECT_EQ(static_cast<OpcUa_StatusCode>(OpcUa_Good), written.value(1).toDouble(dbl));
+    EXPECT_EQ(42.0, dbl);
+    EXPECT_STREQ("other", written.value(0).toString().toUtf8());
+
+    // Back to the original type
+    OpcUa_Variant_Clear(&dv.Value);
+    original.copyTo(&dv.Value);
+    update();
+    waitForCallbacks();
+    checkRecords();
 }
 
 // Members of all types that are decoded directly (not through the SDK's generic value)

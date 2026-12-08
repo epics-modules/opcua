@@ -388,9 +388,9 @@ protected:
 
     // Push the incoming data value into the item (the measured operation)
     void
-    update()
+    update(ProcessReason reason = ProcessReason::incomingData)
     {
-        item->setIncomingData(dv, ProcessReason::incomingData);
+        item->setIncomingData(dv, reason);
     }
 
     // Wait for all requested record processing callbacks to have run
