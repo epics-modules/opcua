@@ -169,6 +169,22 @@ TEST_F(UpdateQueueTest, pushUpdate_FullQueueOldest_OverrideAtOldEnd) {
     EXPECT_EQ(r0->getStatus(), 112) << "Pop 3/3 status is not as from 3rd added Update";
 }
 
+TEST_F(UpdateQueueTest, pushUpdate_FullQueueOldestSize1_OverrideCarriedToNewUpdate) {
+    UpdateQueue<TestUpdate> q(1ul);
+    epicsTime ts0;
+    ts0.getCurrent();
+    q.pushUpdate(std::make_shared<TestUpdate>(ts0, ProcessReason::incomingData, 10, 110));
+    q.pushUpdate(std::make_shared<TestUpdate>(ts0 + 1.0, ProcessReason::incomingData, 11, 111));
+    q.pushUpdate(std::make_shared<TestUpdate>(ts0 + 2.0, ProcessReason::readComplete, 12, 112));
+
+    EXPECT_EQ(q.size(), 1lu) << "Update queue of size 1 returns size " << q.size();
+    std::shared_ptr<TestUpdate> r0 = q.popUpdate();
+    EXPECT_EQ(r0->getOverrides(), 2ul) << "Override counter (" << r0->getOverrides() << ") not 2";
+    EXPECT_EQ(r0->getTimeStamp(), ts0 + 2.0) << "Timestamp is not as from last added Update";
+    EXPECT_EQ(r0->getStatus(), 112) << "Status is not as from last added Update";
+    EXPECT_TRUE(q.empty());
+}
+
 TEST_F(UpdateQueueTest, pushUpdate_FullQueueNewest_OverrideAtNewEnd) {
     std::shared_ptr<TestUpdate> r0;
     epicsTime ts0;

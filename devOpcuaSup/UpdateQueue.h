@@ -64,7 +64,11 @@ public:
             if (discardOldest) {
                 std::shared_ptr<T> drop = updq.front();
                 updq.pop();
-                updq.front()->override(drop->getOverrides());
+                // Carry the overrides over to the following update (the new one if the queue size is 1)
+                if (updq.empty())
+                    update->override(drop->getOverrides());
+                else
+                    updq.front()->override(drop->getOverrides());
                 updq.push(update);
             } else {
                 updq.back()->override(*update);
