@@ -137,7 +137,8 @@ toVariant (const T &value, UaVariant &variant, long)
 }
 
 // Member is a scalar structure (not a union) - decoded by the SDK into a UaGenericStructureValue
-// (see UaAbstractGenericValue::readField())
+// (see UaAbstractGenericValue::readField(), which also checks the structure definition before
+// the option set definition, so a member with both is decoded as a structure there, too)
 bool
 isNestedStructure (const UaStructureField &field)
 {
@@ -293,6 +294,34 @@ DataElementUaSdkNode::show (const int level, const unsigned int indent) const
 }
 
 void
+DataElementUaSdkNode::resolveTimeSource (const std::string &timefrom)
+{
+    timesrcResolved = true;
+    timesrc = -1;
+    const int noOfMembers = definition.childrenCount();
+    for (int i = 0; i < noOfMembers; i++)
+        if (definition.child(i).name().toUtf8() == timefrom) {
+            timesrc = i;
+            break;
+        }
+    if (timesrc == -1) {
+        errlogPrintf("%s: timestamp element %s not found - using source timestamp\n",
+                     pitem->recConnector->getRecordName(),
+                     timefrom.c_str());
+    } else {
+        OpcUa_BuiltInType t = definition.child(timesrc).valueType();
+        if (t != OpcUaType_DateTime) {
+            errlogPrintf("%s: timestamp element %s has invalid type %s - using "
+                         "source timestamp\n",
+                         pitem->recConnector->getRecordName(),
+                         timefrom.c_str(),
+                         variantTypeString(t));
+            timesrc = -1;
+        }
+    }
+}
+
+void
 DataElementUaSdkNode::clearCache ()
 {
     elementMap.clear();
@@ -300,6 +329,7 @@ DataElementUaSdkNode::clearCache ()
     definition.clear();
     definitionEncodingId.clear();
     timesrc = -1;
+    timesrcResolved = false;
     fields.clear();
     nestedStructure.clear();
     simpleType.clear();
@@ -348,7 +378,7 @@ DataElementUaSdkNode::useMemberDefinition (const UaStructureDefinition &memberDe
 }
 
 void
-DataElementUaSdkNode::createMap (const std::string *timefrom)
+DataElementUaSdkNode::createMap ()
 {
     // Without a definition the map would stay empty for good
     if (definition.isNull())
@@ -365,25 +395,6 @@ DataElementUaSdkNode::createMap (const std::string *timefrom)
     for (int i = 0; i < noOfMembers; i++)
         memberIndex.emplace(definition.child(i).name().toUtf8(), i);
 
-    if (timefrom) {
-        auto found = memberIndex.find(*timefrom);
-        timesrc = (found != memberIndex.end()) ? found->second : -1;
-        if (timesrc == -1) {
-            errlogPrintf("%s: timestamp element %s not found - using source timestamp\n",
-                         pitem->recConnector->getRecordName(),
-                         timefrom->c_str());
-        } else {
-            OpcUa_BuiltInType t = definition.child(timesrc).valueType();
-            if (t != OpcUaType_DateTime) {
-                errlogPrintf("%s: timestamp element %s has invalid type %s - using "
-                             "source timestamp\n",
-                             pitem->recConnector->getRecordName(),
-                             timefrom->c_str(),
-                             variantTypeString(t));
-                timesrc = -1;
-            }
-        }
-    }
     fields.resize(noOfMembers);
     nestedStructure.resize(noOfMembers);
     simpleType.resize(noOfMembers);
@@ -481,7 +492,10 @@ DataElementUaSdkNode::collectIncomingData (const UaVariant &value,
             return;
 
         if (!mapped)
-            createMap(timefrom);
+            createMap();
+        // Not part of createMap(): the map may have been created by the write path (without timefrom)
+        if (timefrom && !timesrcResolved)
+            resolveTimeSource(*timefrom);
 
         if (timefrom)
             pitem->tsData = pitem->tsSource; // unless set from the structure member
@@ -647,7 +661,7 @@ DataElementUaSdkNode::decodeStructure (UaBinaryDecoder &decoder, ProcessReason r
         if (!pelem && i != timesrc)
             continue;
         if (valueStatus == OpcUa_BadNoData) {
-            if (pelem && field.isOptional())
+            if (pelem)
                 deliverMissing(pelem, i, pending);
             continue;
         }
@@ -744,7 +758,10 @@ DataElementUaSdkNode::deliverMissing (const std::shared_ptr<DataElementUaSdk> &p
     const bool isArray = field.valueRank() != 0;
     if (debug())
         std::cerr << pitem->recConnector->getRecordName() << " element " << pelem->name
-                  << (definition.isUnion() ? " not taken choice " : " absent optional ") << variantTypeString(type)
+                  << (definition.isUnion()                  ? " not taken choice "
+                      : definition.child(index).isOptional() ? " absent optional "
+                                                             : " empty ")
+                  << variantTypeString(type)
                   << (isArray ? " array" : " scalar") << std::endl;
     pending.push_back({pelem, UaVariant(), ProcessReason::readFailure, true, type, isArray});
 }

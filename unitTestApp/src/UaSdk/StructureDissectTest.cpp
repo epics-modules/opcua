@@ -159,6 +159,29 @@ TEST_F(StructureDissectTest, TimestampFromStructureMember)
     expectRecordTimes(ItemUaSdk::uaToEpicsTime(tsValue, 0));
 }
 
+// The data timestamp member must also be used if the map was created by a write (reconnect case)
+TEST_F(StructureDissectTest, TimestampFromStructureMemberAfterWriteBeforeInitialRead)
+{
+    useTimestampElement("ts");
+    build("dissectTsMemberWrite");
+    update();
+    waitForCallbacks();
+    ASSERT_EQ(0u, drainAndCheck());
+
+    item->setState(ConnectionStatus::initialRead);
+    ASSERT_EQ(0, connectors[leafIndex(1, 1, 1)]->writeScalar(static_cast<epicsFloat64>(42.0)));
+    _OpcUa_WriteValue wv;
+    OpcUa_WriteValue_Initialize(&wv);
+    item->copyAndClearOutgoingData(wv);
+    OpcUa_WriteValue_Clear(&wv);
+    update(ProcessReason::readComplete);
+    item->setState(ConnectionStatus::up);
+    waitForCallbacks();
+    ASSERT_EQ(0u, drainAndCheck());
+
+    expectRecordTimes(ItemUaSdk::uaToEpicsTime(tsValue, 0));
+}
+
 TEST_F(StructureDissectTest, TimestampMemberNotFound)
 {
     // Falls back to the source timestamp
