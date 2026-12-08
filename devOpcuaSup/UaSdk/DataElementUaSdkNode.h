@@ -140,7 +140,9 @@ private:
     /** @brief Use the definition of a nested structure member (provided by the parent, needs the cache lock). */
     void useMemberDefinition(const UaStructureDefinition &memberDefinition);
 
-    void createMap(const std::string *timefrom = nullptr);
+    void createMap();
+    /** @brief Find the structure member to take the data timestamp from (needs the definition). */
+    void resolveTimeSource(const std::string &timefrom);
     void createMap(const UaLocalizedText&);
     void createMap(const UaQualifiedName&);
 
@@ -155,6 +157,7 @@ private:
     std::vector<OpcUa_BuiltInType> simpleType; /**< type of a member that is read directly (or OpcUaType_Null) */
     std::vector<std::weak_ptr<DataElementUaSdk>> memberElements; /**< child element per member (if any) */
     int timesrc;
+    bool timesrcResolved = false;
     bool mapped;
     size_t pendingSizeHint = 0; /**< number of updates collected last time (avoids growing the list) */
     /**
