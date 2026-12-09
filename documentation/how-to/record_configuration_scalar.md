@@ -23,6 +23,8 @@ for accessing individual single scalar variables on the OPC UA server.
   (e.g., `"dataBlock"."myItem"` becomes `\"dataBlock\".\"myItem\"`).
   :::
 
+(identifying-nodes-by-browsename)=
+
 ## Identifying Nodes by BrowseName
 
 Some servers use stable BrowseNames but numerical NodeIds
