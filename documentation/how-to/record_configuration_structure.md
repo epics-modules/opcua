@@ -41,7 +41,7 @@ of single scalar variables.
 
 The node can also be identified through a browse path
 (`bn` option or `opcua:BROWSENAME` info item),
-see [Identifying Nodes by BrowseName](record_configuration_scalar.md#identifying-nodes-by-browsename).
+see [Identifying Nodes by BrowseName](#identifying-nodes-by-browsename).
 
 ### Available Options
 
