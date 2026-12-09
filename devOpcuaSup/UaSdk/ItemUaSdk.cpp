@@ -27,6 +27,7 @@
 #include "devOpcua.h"
 #include "linkParser.h"
 #include "opcuaItemRecord.h"
+#include "timeConversion.h"
 
 namespace DevOpcua
 {
@@ -159,10 +160,7 @@ ItemUaSdk::copyAndClearOutgoingData (_OpcUa_WriteValue &wvalue)
 epicsTime
 ItemUaSdk::uaToEpicsTime (const UaDateTime &dt, const OpcUa_UInt16 pico10)
 {
-    epicsTimeStamp ts;
-    ts.secPastEpoch = static_cast<epicsUInt32>(dt.toTime_t()) - POSIX_TIME_AT_EPICS_EPOCH;
-    ts.nsec = static_cast<epicsUInt32>(static_cast<OpcUa_Int64>(dt) % UA_SECS_TO_100NS) * 100 + pico10 / 100;
-    return epicsTime(ts);
+    return epicsTime(uaDateTimeToEpicsTimeStamp(static_cast<OpcUa_Int64>(dt), pico10));
 }
 
 void

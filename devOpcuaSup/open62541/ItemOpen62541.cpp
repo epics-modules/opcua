@@ -17,6 +17,7 @@
 #include "SessionOpen62541.h"
 #include "DataElementOpen62541.h"
 #include "linkParser.h"
+#include "timeConversion.h"
 
 #include <errlog.h>
 #include <epicsTypes.h>
@@ -169,10 +170,7 @@ ItemOpen62541::copyAndClearOutgoingData(UA_WriteValue &wvalue, std::shared_ptr<c
 epicsTime
 ItemOpen62541::uaToEpicsTime (const UA_DateTime &dt, const UA_UInt16 pico10)
 {
-    epicsTimeStamp ts;
-    ts.secPastEpoch = static_cast<epicsUInt32>(UA_DateTime_toUnixTime(dt)) - POSIX_TIME_AT_EPICS_EPOCH;
-    ts.nsec         = static_cast<epicsUInt32>(dt%UA_DATETIME_SEC) * (1000000000LL/UA_DATETIME_SEC) + pico10 / 100;
-    return epicsTime(ts);
+    return epicsTime(uaDateTimeToEpicsTimeStamp(dt, pico10));
 }
 
 void

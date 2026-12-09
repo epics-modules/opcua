@@ -214,7 +214,11 @@ public:
 
     /**
      * @brief Convert OPC UA time stamp to EPICS time stamp.
-     * @param dt time stamp in UaDateTime format
+     *
+     * Values outside the range of EPICS time stamps are saturated,
+     * see uaDateTimeToEpicsTimeStamp().
+     *
+     * @param dt time stamp in UA_DateTime format
      * @param pico10 10 picosecond resolution counter
      * @return EPICS time stamp
      */

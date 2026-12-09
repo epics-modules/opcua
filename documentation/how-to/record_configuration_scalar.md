@@ -130,6 +130,11 @@ field(INP, "@SUB ns=3;s=PLC bn=Temperature")        # from node ns=3;s=PLC
 :::{note}
 To allow the Device Support to set the timestamp of a record,
 the record's `TSE` field must be set to `-2`.
+
+OPC UA time stamps that are outside the range of EPICS time stamps
+(including invalid ones sent by some servers, e.g., negative values)
+are saturated: earlier times are set to the EPICS epoch (1990-01-01),
+later times to the largest EPICS time stamp (in year 2126).
 :::
 
 (record-configuration-enums)=

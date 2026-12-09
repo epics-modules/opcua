@@ -21,6 +21,57 @@ RAMP_UPDATE_PERIOD_S = 1
 CUSTOM_STRUCT_UPDATE_PERIOD_S = 0.1
 CUSTOM_STRUCT_NAME = "custom"
 
+# OPC UA DateTime: 100ns ticks since 1601-01-01 00:00 UTC
+UA_TICKS_PER_SEC = 10_000_000
+UA_TICKS_AT_POSIX_EPOCH = 11_644_473_600 * UA_TICKS_PER_SEC
+
+
+class RawDateTime(datetime):
+    """A datetime that is encoded as an arbitrary (raw) OPC UA DateTime value.
+
+    asyncua clamps DateTime values to the valid OPC UA range when encoding.
+    To test the client's handling of invalid time stamps (e.g. negative
+    values), the encoder is wrapped to send the raw value instead.
+    """
+
+    def __new__(cls, ticks: int) -> Self:  # noqa: D102
+        self = super().__new__(cls, 2000, 1, 1, tzinfo=UTC)
+        self.ticks = ticks
+        return self
+
+    def __copy__(self) -> Self:  # noqa: D105
+        return self
+
+    def __deepcopy__(self, memo: dict) -> Self:  # noqa: D105
+        return self
+
+
+_datetime_to_win_epoch = ua.datetime_to_win_epoch
+
+
+def _raw_datetime_to_win_epoch(dt: datetime) -> int:
+    if isinstance(dt, RawDateTime):
+        return dt.ticks
+    return _datetime_to_win_epoch(dt)
+
+
+ua.datetime_to_win_epoch = _raw_datetime_to_win_epoch
+
+# Variables with invalid or out-of-range source and server time stamps
+# (as DateTime ticks).
+# Picoseconds can't be tested: asyncua encodes the DataValue fields
+# in the wrong order when picoseconds are set.
+INVALID_TIMESTAMPS = {
+    # 0001-01-01 00:00:00.1234567 (negative DateTime)
+    "Sim.TestTsNegative": -504_911_232_000_000_000 + 1_234_567,
+    # OPC UA null DateTime (1601-01-01)
+    "Sim.TestTsNull": 0,
+    # 1980-01-01 (before the EPICS epoch)
+    "Sim.TestTsBefore1990": UA_TICKS_AT_POSIX_EPOCH + 315_532_800 * UA_TICKS_PER_SEC,
+    # OPC UA MaxDateTime (after the largest EPICS time stamp)
+    "Sim.TestTsMax": 2**63 - 1,
+}
+
 
 @dataclass
 class ServerSecurity:
@@ -448,6 +499,19 @@ class OpcuaTestServer(Server):
                         ServerTimestamp=self.fixed_time,
                     )
                 )
+
+        for name, ticks in INVALID_TIMESTAMPS.items():
+            node_id = ua.NodeId(name, self.idx, ua.NodeIdType.String)
+            value = ua.Variant(42.0, ua.VariantType.Double)
+            var = await sim.add_variable(node_id, name, value)
+            await var.write_value(
+                ua.DataValue(
+                    Value=value,
+                    StatusCode=ua.StatusCode(ua.StatusCodes.Good),
+                    SourceTimestamp=RawDateTime(ticks),
+                    ServerTimestamp=RawDateTime(ticks),
+                )
+            )
 
         # Nodes for browse path tests: numeric node ids, identified by BrowseName
         browse = await self.nodes.objects.add_object(

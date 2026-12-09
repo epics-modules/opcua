@@ -221,6 +221,41 @@ record(ai, "VarCheckStaticTimeStamp") {
     field( TSE, "-2")
 }
 
+record(ai, "VarCheckTsNegative") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestTsNegative")
+    field(SCAN, "I/O Intr")
+    field( TSE, "-2")
+}
+
+record(ai, "VarCheckTsNull") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestTsNull")
+    field(SCAN, "I/O Intr")
+    field( TSE, "-2")
+}
+
+record(ai, "VarCheckTsBefore1990") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestTsBefore1990")
+    field(SCAN, "I/O Intr")
+    field( TSE, "-2")
+}
+
+record(ai, "VarCheckTsMax") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestTsMax")
+    field(SCAN, "I/O Intr")
+    field( TSE, "-2")
+}
+
+record(ai, "VarCheckTsNegativeServer") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestTsNegative timestamp=server")
+    field(SCAN, "I/O Intr")
+    field( TSE, "-2")
+}
+
 record(ai, "BadVarName") {
     field(DTYP, "OPCUA")
     field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.BadVarName")

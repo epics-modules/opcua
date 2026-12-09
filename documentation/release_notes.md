@@ -67,6 +67,11 @@ and a large number of fixes, most of them in the OPC UA security area.
   (as with UA SDK).
 - OPC UA activity is discarded while the IOC is shutting down
   (avoids flooding the callback queues with connection loss events).
+- Crash (`epicsTimeStamp has overflow in nano-seconds field`)
+  when receiving invalid OPC UA time stamps (e.g., negative values) (#204).
+  Time stamps outside the range of EPICS time stamps are saturated:
+  earlier times (including the OPC UA null time) are set to the EPICS epoch
+  (1990-01-01), later times to the largest EPICS time stamp (in year 2126).
 - open62541: all accesses to the client are serialized
   (fixes hangs during startup and crashes at exit).
 - open62541: structures with arrays after a padded length field

@@ -656,6 +656,29 @@ class TestVariable:
         expected_ts = server.fixed_time.timestamp()
         assert pv.timestamp == pytest.approx(expected_ts, abs=1)
 
+    # Time stamps that are invalid or outside the EPICS range are saturated
+    # (the IOC used to crash on these, see issue #204)
+    EPICS_EPOCH = 631152000.0  # 1990-01-01 (POSIX time)
+    EPICS_MAX = EPICS_EPOCH + 0xFFFFFFFF + 0.999999999  # in 2126
+
+    @pytest.mark.parametrize(
+        "record, expected_ts",
+        [
+            ("VarCheckTsNegative", EPICS_EPOCH),
+            ("VarCheckTsNegativeServer", EPICS_EPOCH),
+            ("VarCheckTsNull", EPICS_EPOCH),
+            ("VarCheckTsBefore1990", EPICS_EPOCH),
+            ("VarCheckTsMax", EPICS_MAX),
+        ],
+    )
+    def test_invalid_timestamps(self, test_inst, record, expected_ts) -> None:
+        _, ioc = test_inst
+        pv = get_pv(record)
+        assert pv.get(timeout=5.0) == 42.0
+        assert pv.severity == 0
+        assert pv.timestamp == pytest.approx(expected_ts, abs=1e-3)
+        assert ioc.is_running()
+
     def test_monitor(self, test_inst) -> None:
         server, _ = test_inst
         server.write_server_value(f"ns={server.idx};s=Sim.VarCheckInt16NoMonitor", 17)
