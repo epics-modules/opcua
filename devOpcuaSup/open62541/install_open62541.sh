@@ -82,4 +82,9 @@ OPEN62541_USE_CRYPTO = YES
 OPEN62541_USE_XMLPARSER = $USE_XMLPARSER
 EOL
 
+# MSYS2/MinGW: the EPICS build needs the location of the MSYS2 environment
+if [ -n "${MSYSTEM_PREFIX:-}" ] && command -v cygpath &> /dev/null; then
+    echo "MSYSTEM_PREFIX = $(cygpath -m "$MSYSTEM_PREFIX")" >> "$CONFIG_SITE_LOCAL"
+fi
+
 echo "open62541 version $OPEN62541_VERSION installed successfully. You should now be able to build the OPC UA support in EPICS."

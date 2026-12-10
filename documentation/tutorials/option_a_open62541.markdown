@@ -206,6 +206,12 @@ under Windows.
   by adding `-DOPENSSL_ROOT_DIR=/path/to/openssl3` to the options below.
   The open62541 v1.4 and v1.5 series are not affected.
 
+* The Linux install script `devOpcuaSup/open62541/install_open62541.sh`
+  (see above) also works in an MSYS2 shell (`UCRT64` or `MINGW64`).
+  It additionally sets `MSYSTEM_PREFIX` in the `CONFIG_SITE.local`
+  it creates.
+  Alternatively, build the library manually as described below.
+
 * Unpack the open62541 distribution.
   Create a build directory on the top level and `cd` into it.
   We'll go with the usual convention of calling it `build` .
