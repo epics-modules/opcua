@@ -173,6 +173,12 @@ def base_supports_int64() -> bool:
 
     return (major, revision, modification) >= (3, 16, 1)
 
+def client_library() -> str:
+    """Client library of the module build (CLIENT from cfg/CONFIG_OPCUA)."""
+    config = Path(__file__).resolve().parents[1] / "cfg" / "CONFIG_OPCUA"
+    match = re.search(r"^CLIENT\s*=\s*(\S+)", config.read_text(), re.MULTILINE) if config.exists() else None
+    return match.group(1) if match else "unknown"
+
 class TestConnection:
     def test_connect_disconnect(self, test_inst) -> None:
         server, ioc = test_inst
@@ -380,3 +386,129 @@ class TestBrowsePath:
         pv = get_pv("BrowseMissingOut")
         pv.get(use_monitor=False)
         assert pv.severity == 3
+
+
+class TestCustomStructure:
+    """Structure of a custom (server-defined) data type.
+
+    The client reads the type descriptions from the server at connect and
+    frees them at disconnect. The data cached in the items refers to these
+    descriptions, and must not be used after they were freed (#230).
+    """
+
+    @pytest.fixture(autouse=True)
+    def perturb_freed_memory(self, monkeypatch) -> None:
+        # glibc: overwrite freed memory and don't reuse it immediately,
+        # so that accessing it fails more reliably (ignored on other platforms)
+        monkeypatch.setenv("MALLOC_PERTURB_", "165")
+        monkeypatch.setenv("GLIBC_TUNABLES", "glibc.malloc.tcache_count=0")
+
+    @staticmethod
+    def iocsh(ioc, command: str) -> None:
+        """Run an iocsh command in the running IOC."""
+        ioc.proc.stdin.write((command + "\n").encode())
+        ioc.proc.stdin.flush()
+
+    @staticmethod
+    def assert_structure_updates() -> None:
+        assert wait_for_value("VarCheckCustomStructCount.SEVR", 0, timeout=20.0)  # NO_ALARM
+        prev = caget("VarCheckCustomStructCount")
+        for _ in range(3):
+            now = wait_for_change("VarCheckCustomStructCount", prev, timeout=5.0)
+            assert now != prev, "no updates of the custom structure"
+            prev = now
+        assert caget("VarCheckCustomStructName") == "custom"
+        assert caget("VarCheckCustomStructValue.SEVR") == 0
+
+    @staticmethod
+    def assert_clean_exit(server, ioc) -> None:
+        ioc.exit()
+        assert not ioc.is_running()
+        assert ioc.proc.returncode == 0, f"IOC exited with status {ioc.proc.returncode}"
+        assert server.exception is None
+
+    def test_read(self, test_inst) -> None:
+        server, ioc = test_inst
+        self.assert_structure_updates()
+        self.assert_clean_exit(server, ioc)
+
+    def test_server_reconnect(self, test_inst) -> None:
+        server, ioc = test_inst
+        self.assert_structure_updates()
+        for _ in range(3):
+            server.disconnect_from_clients()
+            assert wait_for_value("VarCheckCustomStructCount.SEVR", 3, timeout=20.0)  # INVALID
+            server.reconnect_to_clients()
+            self.assert_structure_updates()
+            assert ioc.is_running()
+        self.assert_clean_exit(server, ioc)
+
+    def test_server_reconnect_with_new_types(self, test_inst) -> None:
+        # The server has more custom types after the reconnect:
+        # the client stores the new type descriptions in a different place
+        server, ioc = test_inst
+        self.assert_structure_updates()
+        for n in range(3):
+            server.disconnect_from_clients()
+            assert wait_for_value("VarCheckCustomStructCount.SEVR", 3, timeout=20.0)  # INVALID
+            server.add_custom_type(f"TestNewStruct{n}")
+            server.reconnect_to_clients()
+            self.assert_structure_updates()
+            assert ioc.is_running()
+        self.assert_clean_exit(server, ioc)
+
+    def test_queued_value_with_new_types(self, test_inst) -> None:
+        # A value of a custom type waits in a record's queue while the client
+        # reconnects to the server, which then has more custom types.
+        # The queued value must reach the record (and still be readable).
+        server, ioc = test_inst
+        self.assert_structure_updates()
+        server.pause_custom_struct()
+        # Trace the values the record reads
+        assert caput("VarCheckCustomStructInner.TPRO", 1, wait=True)
+
+        # Block the processing of the record, then send a value
+        self.iocsh(ioc, "e2eStall VarCheckCustomStructInner")
+        ioc.wait_for_output(r"e2eStall: VarCheckCustomStructInner blocking", timeout=10.0)
+        server.write_custom_struct(4711)
+        sleep(1.0)
+
+        # Reconnect, with more custom types and a new value on the server
+        server.disconnect_from_clients()
+        assert wait_for_value("VarCheckCustomStructCount.SEVR", 3, timeout=20.0)  # INVALID
+        server.add_custom_type("TestQueuedStruct")
+        server.write_custom_struct(4712)
+        server.reconnect_to_clients()
+        assert wait_for_value("VarCheckCustomStructCount", 4712, timeout=20.0)
+        sleep(1.0)
+
+        # Release the record: it processes its queue, starting with the old value
+        self.iocsh(ioc, "e2eRelease")
+        ioc.wait_for_output(r"e2eStall: VarCheckCustomStructInner released", timeout=10.0)
+        ioc.wait_for_output(r"VarCheckCustomStructInner: [^\n]* read readComplete", timeout=10.0)
+        assert caput("VarCheckCustomStructInner.TPRO", 0, wait=True)
+
+        reads = ioc.output[ioc.output.index("e2eStall: VarCheckCustomStructInner released"):]
+        first = re.search(r"VarCheckCustomStructInner: [^\n]*", reads)
+        assert first and " read incomingData " in first.group(0), \
+            f"the queued value did not reach the record: {first and first.group(0)}"
+        if client_library() == "OPEN62541":
+            # (UA SDK can't convert structures to strings)
+            assert re.search(r"VarCheckCustomStructInner: [^\n]* read incomingData [^\n]*\{\s*Code:? 4711\b",
+                             reads), "wrong queued value"
+            assert wait_for_value("VarCheckCustomStructInner.SEVR", 0, timeout=10.0)  # NO_ALARM
+            assert "4712" in str(caget("VarCheckCustomStructInner"))
+        assert ioc.is_running()
+        server.pause_custom_struct(False)
+        self.assert_clean_exit(server, ioc)
+
+    def test_disconnect_connect(self, test_inst) -> None:
+        server, ioc = test_inst
+        self.assert_structure_updates()
+        for _ in range(3):
+            self.iocsh(ioc, 'opcuaDisconnect("OPC1")')
+            assert wait_for_value("VarCheckCustomStructCount.SEVR", 3, timeout=20.0)  # INVALID
+            self.iocsh(ioc, 'opcuaConnect("OPC1")')
+            self.assert_structure_updates()
+            assert ioc.is_running()
+        self.assert_clean_exit(server, ioc)

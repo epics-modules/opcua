@@ -168,8 +168,9 @@ public:
      * assembled in OPC UA session for sending.
      *
      * @param[out] wvalue reference to WriteValue (target of copy)
+     * @param[out] types  custom types the copied data refers to
      */
-    void copyAndClearOutgoingData(UA_WriteValue &wvalue);
+    void copyAndClearOutgoingData(UA_WriteValue &wvalue, std::shared_ptr<const void> &types);
 
     /**
      * @brief Push an incoming data value down the root element.
@@ -235,6 +236,7 @@ private:
     UA_UInt32 revisedQueueSize;            /**< server-revised queue size */
     ElementTree<DataElementOpen62541Node, DataElementOpen62541, ItemOpen62541> dataTree; /**< data element tree */
     epicsMutex dataTreeWriteLock;          /**< lock for dirty flag */
+    std::shared_ptr<const void> incomingTypes; /**< custom types of the data being pushed into the tree */
     bool dataTreeDirty;                    /**< true if any element has been modified */
     unsigned int dataTreeNoOfNodes;        /**< number of nodes */
     unsigned int dataTreeNoOfLeafs;        /**< number of leafs */

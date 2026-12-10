@@ -120,6 +120,7 @@ public:
         overrides += other.getOverrides() + 1;
         data = other.releaseData();
         status = other.getStatus();
+        resources = std::move(other.resources);
     }
 
     /**
@@ -194,12 +195,23 @@ public:
      */
     explicit operator bool() const noexcept { return bool(data); }
 
+    /**
+     * @brief Keep resources alive as long as the update's data.
+     *
+     * Used for resources that the data refers to, e.g. the
+     * descriptions of custom data types.
+     *
+     * @param res  shared pointer to the resources
+     */
+    void keepAlive(std::shared_ptr<const void> res) { resources = std::move(res); }
+
 private:
     unsigned long overrides;
     epicsTime ts;
     ProcessReason type;
     std::unique_ptr<T> data;
     S status;
+    std::shared_ptr<const void> resources;
 };
 
 } // namespace DevOpcua

@@ -389,6 +389,7 @@ Registry<SessionOpen62541> SessionOpen62541::sessions;
 struct WriteRequest {
     ItemOpen62541 *item;
     UA_WriteValue wvalue;
+    std::shared_ptr<const void> types;  // custom types the data refers to
 };
 
 // Cargo structure and batcher for read requests
@@ -839,7 +840,6 @@ SessionOpen62541::disconnect ()
     {
         Guard G(clientlock);
         if (client) {
-            clearCustomTypeDictionaries();
             // Delete the subscriptions while the session is still alive.
             // Closing the session implicitly deletes them on the server, but
             // leaves the publish requests that are queued there orphaned -
@@ -847,6 +847,11 @@ SessionOpen62541::disconnect ()
             if (isConnected())
                 deleteAllSubscriptions();
             UA_Client_disconnect(client);
+            // Clear the custom types only after the last data was received:
+            // deleting the subscriptions and closing the session still
+            // process incoming data, which needs the types for decoding
+            // and replaces cached data that refers to them.
+            clearCustomTypeDictionaries();
             UA_Client_delete(client); // This also deletes all open62541 subscriptions
             client = nullptr;
         }
@@ -979,7 +984,7 @@ SessionOpen62541::requestWrite (ItemOpen62541 &item)
 
     auto cargo = std::make_shared<WriteRequest>();
     cargo->item = &item;
-    item.copyAndClearOutgoingData(cargo->wvalue);
+    item.copyAndClearOutgoingData(cargo->wvalue, cargo->types);
     if (debug >= 5)
             std::cout << "Session " << name
                       << ": (requestWrite) pushing write request for item " << item
@@ -1708,11 +1713,16 @@ SessionOpen62541::showTypes (const int level) const
 {
     std::cout << "session=" << name;
 #ifdef HAS_XMLPARSER
-    if (customTypes.size() == 0) {
+    std::shared_ptr<CustomTypeSet> set;
+    {
+        Guard G(clientlock);
+        set = customTypeSet;
+    }
+    if (!set || set->types.empty()) {
         std::cout << " no custom data types" << std::endl;
     } else {
-        std::cout << " custom data types=" << customTypes.size() << std::endl;
-        showCustomDataTypes(level);
+        std::cout << " custom data types=" << set->types.size() << std::endl;
+        showCustomDataTypes(*set, level);
     }
 #else
     std::cout << " no custom data type support (built without XML parser)" << std::endl;
@@ -2075,7 +2085,7 @@ SessionOpen62541::readCustomTypeDictionaries()
     if (!client) return;
 
     // Add collected types to client
-    UA_DataTypeArray *customTypesArray = static_cast<UA_DataTypeArray*>(malloc(sizeof(UA_DataTypeArray)));
+    UA_DataTypeArray *customTypesArray = static_cast<UA_DataTypeArray*>(calloc(1, sizeof(UA_DataTypeArray)));
     if (!customTypesArray) {
         errlogPrintf(
             "OPC UA Session %s: (readCustomTypeDictionaries) out of memory\n",
@@ -2083,10 +2093,21 @@ SessionOpen62541::readCustomTypeDictionaries()
         return;
     }
 
+    // Move the types into a new set (moving the vector keeps the addresses
+    // of the type descriptions, which the members refer to)
+    auto set = std::make_shared<CustomTypeSet>();
+    set->types = std::move(customTypes);
+    set->enums = std::move(enumTypes);
+    customTypes.clear();
+    enumTypes.clear();
+    binaryTypeIds.clear();
+    set->array = customTypesArray;
+
     customTypesArray->next = config->customDataTypes; // Put our types in front of linked list (probably empty)
-    *const_cast<size_t*>(&customTypesArray->typesSize) = customTypes.size();
-    customTypesArray->types = customTypes.data(); // zero-copy: direct access to vector data
+    *const_cast<size_t*>(&customTypesArray->typesSize) = set->types.size();
+    customTypesArray->types = set->types.data(); // zero-copy: direct access to vector data
     config->customDataTypes = customTypesArray;
+    customTypeSet = set;
 
     if (debug >= 2) {
         for (size_t i = 0; i < config->customDataTypes->typesSize; i++) {
@@ -2131,23 +2152,61 @@ void
 SessionOpen62541::clearCustomTypeDictionaries()
 {
     Guard G(clientlock);
-    if (!client) return;
-    UA_ClientConfig *config = UA_Client_getConfig(client);
-    UA_DataTypeArray *customTypesArray = const_cast<UA_DataTypeArray *>(config->customDataTypes);
-    if (customTypesArray) {
-        config->customDataTypes = customTypesArray->next;
-        free(customTypesArray);
-    }
-    for (auto type: customTypes) {
-        for (UA_UInt32 i = 0; i < type.membersSize; i++)
-        {
-            free(const_cast<char*>(type.members[i].memberName));
+    if (customTypeSet) {
+        // Remove the types from the client config (no more decoding with them)
+        // (constness of the list pointers depends on the open62541 version)
+        if (client) {
+            typedef decltype(UA_ClientConfig::customDataTypes) HeadPtr;
+            typedef decltype(UA_DataTypeArray::next) NextPtr;
+            UA_ClientConfig *config = UA_Client_getConfig(client);
+            const UA_DataTypeArray *array = customTypeSet->array;
+            if (config->customDataTypes == array) {
+                config->customDataTypes = const_cast<HeadPtr>(array->next);
+            } else {
+                for (auto a = const_cast<UA_DataTypeArray *>(config->customDataTypes); a;
+                     a = const_cast<UA_DataTypeArray *>(a->next)) {
+                    if (a->next == array) {
+                        a->next = const_cast<NextPtr>(array->next);
+                        break;
+                    }
+                }
+            }
         }
-        free(type.members);
+        // Data decoded with these types still refers to them:
+        // the set is freed when the last data holding it is gone (#230)
+        customTypeSet.reset();
     }
-    customTypes.clear();
+    // Discard leftovers of an incomplete read
+    CustomTypeSet::freeTypes(customTypes);
     binaryTypeIds.clear();
     enumTypes.clear();
+}
+
+void
+CustomTypeSet::freeTypes(std::vector<UA_DataType> &types)
+{
+    for (auto &type : types) {
+        for (UA_UInt32 i = 0; i < type.membersSize; i++)
+            free(const_cast<char*>(type.members[i].memberName));
+        free(type.members);
+        free(const_cast<char*>(type.typeName));
+        UA_NodeId_clear(&type.typeId);
+        UA_NodeId_clear(&type.binaryEncodingId);
+    }
+    types.clear();
+}
+
+CustomTypeSet::~CustomTypeSet()
+{
+    freeTypes(types);
+    free(array);
+}
+
+std::shared_ptr<const void>
+SessionOpen62541::getCustomTypes()
+{
+    Guard G(clientlock);
+    return customTypeSet;
 }
 
 UA_StatusCode
@@ -2797,10 +2856,10 @@ SessionOpen62541::getEnumChoices(const UA_NodeId* typeId)
     Guard G(clientlock);
     if (client && typeId) {
         const UA_DataType* type = UA_Client_findDataType(client, typeId);
-        if (type && type->typeKind == UA_DATATYPEKIND_ENUM)
+        if (type && type->typeKind == UA_DATATYPEKIND_ENUM && customTypeSet)
         {
-            auto enumChoices = enumTypes.find(*typeId);
-            if (enumChoices != enumTypes.end())
+            auto enumChoices = customTypeSet->enums.find(*typeId);
+            if (enumChoices != customTypeSet->enums.end())
                 return &enumChoices->second;
         }
     }
@@ -2808,9 +2867,9 @@ SessionOpen62541::getEnumChoices(const UA_NodeId* typeId)
 }
 
 void
-SessionOpen62541::showCustomDataTypes(int level) const
+SessionOpen62541::showCustomDataTypes(const CustomTypeSet &set, int level) const
 {
-    for (auto type: customTypes)
+    for (const auto &type: set.types)
     {
         std::cout << "  " << type.typeName
                   << " : " << typeKindName(type.typeKind);
@@ -2818,7 +2877,7 @@ SessionOpen62541::showCustomDataTypes(int level) const
             std::cout << " {";
             if (type.typeKind == UA_DATATYPEKIND_ENUM)
             {
-                for (auto it: enumTypes.at(type.typeId))
+                for (auto it: set.enums.at(type.typeId))
                     std::cout << "\n    " << it.first << " = " << it.second;
             } else
             for (UA_UInt32 i = 0; i < type.membersSize; i++) {
@@ -2827,7 +2886,7 @@ SessionOpen62541::showCustomDataTypes(int level) const
 #ifdef UA_DATATYPES_USE_POINTER
                     *member.memberType;
 #else
-                    (member.namespaceZero ? UA_TYPES :customTypes.data())[member.memberTypeIndex];
+                    (member.namespaceZero ? UA_TYPES : set.types.data())[member.memberTypeIndex];
 #endif
                 std::cout << "\n    " << member.memberName << " : " << memberType.typeName;
                 if (member.isArray)

@@ -43,7 +43,7 @@ DataElementOpen62541Leaf::DataElementOpen62541Leaf (const std::string &name,
 DataElementOpen62541Leaf::~DataElementOpen62541Leaf()
 {
     UA_Variant_clear(&lastPushedValue);
-    delete enumChoices;
+    // enumChoices points into the session's custom types (not owned)
     pitem->dataTreeNoOfLeafs--;
 }
 
@@ -130,11 +130,20 @@ DataElementOpen62541Leaf::pushIncomingData (const UA_Variant &value,
     // Cache this element. We can make a shallow copy because
     // ItemOpen62541::setIncomingData marks the original response data as "ours".
     // Member data is owned by the [ROOT] element.
-    UA_Variant_clear(&incomingData);
-    incomingData = value;
+    // Keep the custom types of the data alive while caching it:
+    // replace them only after the old data was cleared.
+    {
+        Guard G(outgoingLock);
+        UA_Variant_clear(&incomingData);
+        incomingData = value;
+        incomingTypes = pitem->incomingTypes;
+    }
 
     if (pconnector->state() == ConnectionStatus::initialRead && typeKindOf(value) == UA_DATATYPEKIND_ENUM) {
+        Guard G(pconnector->lock);
+        // The enum choices belong to the custom types: keep them alive
         enumChoices = pitem->session->getEnumChoices(&value.type->typeId);
+        enumChoicesTypes = pitem->incomingTypes;
     }
     bool push = (pconnector->state() == ConnectionStatus::initialRead
                  && (reason == ProcessReason::readComplete || reason == ProcessReason::readFailure))
@@ -154,6 +163,8 @@ DataElementOpen62541Leaf::pushIncomingData (const UA_Variant &value,
         UA_Variant_copy(&value, valuecopy); // As a non-C++ object, UA_Variant has no copy constructor
         UpdateOpen62541 *u(new UpdateOpen62541(
             getIncomingTimeStamp(), reason, std::unique_ptr<UA_Variant>(valuecopy), getIncomingReadStatus()));
+        // The copy refers to the custom types: keep them alive while it is queued
+        u->keepAlive(pitem->incomingTypes);
         incomingQueue.pushUpdate(std::shared_ptr<UpdateOpen62541>(u), &wasFirst);
         if (debug() >= 5)
             std::cout << "Item " << pitem << " element " << name << " set data (" << processReasonString(reason)
@@ -190,7 +201,9 @@ DataElementOpen62541Leaf::skipUnchanged (const UA_Variant &value, ProcessReason 
         return true;
     }
     // The incoming value is a shallow copy of response data: keep a deep copy
+    // (and the custom types it refers to)
     UA_Variant_clear(&lastPushedValue);
+    lastPushedTypes = pitem->incomingTypes;
     lastPushedMissing = missing;
     if (!missing && UA_Variant_copy(&value, &lastPushedValue) != UA_STATUSCODE_GOOD) {
         lastPushedValid = false;
@@ -207,8 +220,10 @@ DataElementOpen62541Leaf::setIncomingEvent (ProcessReason reason)
 {
     lastPushedValid = false;
     Guard G(pconnector->lock);
-    if (reason == ProcessReason::connectionLoss && enumChoices)
+    if (reason == ProcessReason::connectionLoss && enumChoices) {
         enumChoices = nullptr;
+        enumChoicesTypes.reset();
+    }
     bool wasFirst = false;
     // Put the event on the queue
     UpdateOpen62541 *u(new UpdateOpen62541(getIncomingTimeStamp(), reason));
@@ -951,6 +966,7 @@ DataElementOpen62541Leaf::writeScalar (const char *value, epicsUInt32 len, dbCom
     { // Scope of Guard G
         Guard G(outgoingLock);
         UA_Variant_clear(&outgoingData);  // unlikely but we may still have unsent old data to discard
+        outgoingTypes = incomingTypes;
         const UA_DataType* type = incomingData.type;
 
         int switchfield = -1;
@@ -1295,6 +1311,7 @@ DataElementOpen62541Leaf::writeArray (const char *value, epicsUInt32 len,
             { // Scope of Guard G
                 Guard G(outgoingLock);
                 UA_Variant_clear(&outgoingData);  // unlikely but we may still have unsent old data to discard
+                outgoingTypes = incomingTypes;
                 UA_Variant_setArray(&outgoingData, data, num, type); // no copy but move content
                 markAsDirty();
             }
@@ -1323,6 +1340,7 @@ DataElementOpen62541Leaf::writeArray<epicsUInt8>(const epicsUInt8 *value,
         bs.data = static_cast<UA_Byte*>(const_cast<epicsUInt8 *>(value));
         { // Scope of Guard G
             Guard G(outgoingLock);
+            outgoingTypes = incomingTypes;
             UA_Variant_setScalarCopy(&outgoingData, &bs, incomingData.type);
             markAsDirty();
         }
@@ -1344,6 +1362,7 @@ DataElementOpen62541Leaf::writeArray<epicsUInt8>(const epicsUInt8 *value,
         UA_StatusCode status;
         { // Scope of Guard G
             Guard G(outgoingLock);
+            outgoingTypes = incomingTypes;
             status = UA_Variant_setArrayCopy(&outgoingData, value, num, incomingData.type);
             markAsDirty();
         }

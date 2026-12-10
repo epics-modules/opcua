@@ -157,6 +157,13 @@ public:
      *
      * Call holding outgoingLock!
      */
+    /**
+     * @brief Get the custom types the outgoing data refers to.
+     *
+     * Call holding outgoingLock!
+     */
+    const std::shared_ptr<const void> &getOutgoingTypes () const { return outgoingTypes; }
+
     void *moveOutgoingData ()
     {
         void* data = outgoingData.data;
@@ -188,8 +195,10 @@ protected:
     std::shared_ptr<DataElementOpen62541> parent;               /**< parent */
 
     UA_Variant incomingData;                 /**< cache of latest incoming value */
+    std::shared_ptr<const void> incomingTypes; /**< custom types incomingData refers to (outgoingLock) */
     epicsMutex &outgoingLock;                /**< data lock for outgoing value */
     UA_Variant outgoingData;                 /**< cache of latest outgoing value */
+    std::shared_ptr<const void> outgoingTypes; /**< custom types outgoingData refers to (outgoingLock) */
     bool isdirty = false;                    /**< outgoing value has been (or needs to be) updated */
 
     const UA_DataType *memberType = nullptr; /**< type of this element */

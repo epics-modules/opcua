@@ -62,6 +62,11 @@ The tests cover:
 * Connection, disconnection and reconnection
 * Reading and writing supported OPC UA datatypes
 * Arrays
+* Structures of a custom (server-defined) type, also across reconnects,
+  `opcuaDisconnect`/`opcuaConnect`, changes of the server's types,
+  and with values queued for a record across a reconnect
+  (on Linux, these tests set `MALLOC_PERTURB_` and disable glibc's tcache
+  to make accesses to freed memory fail)
 * OPC UA timestamps
 * BINI read, write and ignore behaviour
 * Invalid NodeIds and datatype mismatches

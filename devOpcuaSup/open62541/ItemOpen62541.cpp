@@ -155,11 +155,12 @@ int ItemOpen62541::debug() const
 }
 
 void
-ItemOpen62541::copyAndClearOutgoingData(UA_WriteValue &wvalue)
+ItemOpen62541::copyAndClearOutgoingData(UA_WriteValue &wvalue, std::shared_ptr<const void> &types)
 {
     Guard G(dataTreeWriteLock);
     if (auto pd = dataTree.root().lock()) {
         UA_Variant_copy(&pd->getOutgoingData(), &wvalue.value.value);
+        types = pd->getOutgoingTypes();
         pd->clearOutgoingData();
     }
     dataTreeDirty = false;
@@ -198,6 +199,9 @@ ItemOpen62541::setIncomingData(UA_DataValue &value, ProcessReason reason)
         const std::string *timefrom = nullptr;
         if (linkinfo.timestamp == LinkOptionTimestamp::data && linkinfo.timestampElement.length())
             timefrom = &linkinfo.timestampElement;
+        // The data was decoded with the session's current custom types:
+        // the data elements keep them alive as long as they hold the data
+        incomingTypes = session->getCustomTypes();
         pd->setIncomingData(value.value, reason, timefrom);
         value.value.storageType = UA_VARIANT_DATA_NODELETE; // take ownership of data
     }

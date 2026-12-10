@@ -132,4 +132,35 @@ TEST(UpdateTest, override_2xWithCounter_OverriddenDataCorrect) {
     EXPECT_EQ(i, 1) << "Update data (" << i << ") changed";
 }
 
+TEST(UpdateTest, keepAlive_ResourcesHeldUntilUpdateDestroyed) {
+    epicsTime ts;
+    ts.getCurrent();
+    auto res = std::make_shared<int>(42);
+    std::weak_ptr<int> watch(res);
+    {
+        TestUpdate u0(ts, ProcessReason::incomingData, 1, 101);
+        u0.keepAlive(std::move(res));
+        EXPECT_FALSE(watch.expired()) << "Resources released while the update exists";
+    }
+    EXPECT_TRUE(watch.expired()) << "Resources not released with the update";
+}
+
+TEST(UpdateTest, override_WithUpdate_ResourcesMoveWithData) {
+    epicsTime ts;
+    ts.getCurrent();
+    auto res0 = std::make_shared<int>(0);
+    auto res1 = std::make_shared<int>(1);
+    std::weak_ptr<int> watch0(res0), watch1(res1);
+    TestUpdate u0(ts, ProcessReason::incomingData, 1, 101);
+    u0.keepAlive(std::move(res0));
+    {
+        TestUpdate u1(ts, ProcessReason::incomingData, 2, 102);
+        u1.keepAlive(std::move(res1));
+        u0.override(u1);
+    }
+    EXPECT_EQ(u0.getData(), 2) << "Update data not overridden";
+    EXPECT_TRUE(watch0.expired()) << "Resources of the overridden data not released";
+    EXPECT_FALSE(watch1.expired()) << "Resources of the new data released";
+}
+
 } // namespace

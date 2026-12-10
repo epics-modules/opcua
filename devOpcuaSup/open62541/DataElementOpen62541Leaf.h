@@ -1004,6 +1004,7 @@ private:
         { // Scope of Guard G
             Guard G(outgoingLock);
             UA_Variant_clear(&outgoingData); // unlikely but we may still have unsent old data to discard
+            outgoingTypes = incomingTypes;
             switch (typeKindOf(incomingData)) {
             case UA_DATATYPEKIND_BOOLEAN:
             {
@@ -1177,6 +1178,7 @@ private:
             { // Scope of Guard G
                 Guard G(outgoingLock);
                 UA_Variant_clear(&outgoingData); // unlikely but we may still have unsent old data to discard
+                outgoingTypes = incomingTypes;
                 status = UA_Variant_setArrayCopy(&outgoingData, value, num, targetType);
                 markAsDirty();
             }
@@ -1193,9 +1195,11 @@ private:
     }
 
     UpdateQueue<UpdateOpen62541> incomingQueue;  /**< queue of incoming values */
+    std::shared_ptr<const void> enumChoicesTypes; /**< custom types that enumChoices belongs to */
 
     // Last update queued for the record (only used with link option update=chg)
     UA_Variant lastPushedValue;                  /**< value of the last queued update (deep copy) */
+    std::shared_ptr<const void> lastPushedTypes; /**< custom types lastPushedValue refers to */
     UA_StatusCode lastPushedStatus = UA_STATUSCODE_GOOD; /**< status of the last queued update */
     bool lastPushedMissing = false;              /**< the member was absent in the last queued update */
     std::atomic<bool> lastPushedValid{false};    /**< last value/status are valid for comparison */

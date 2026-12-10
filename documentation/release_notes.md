@@ -63,6 +63,11 @@ and a large number of fixes, most of them in the OPC UA security area.
   fixed the check and a leak of the X.509 identity certificate.
 - open62541: heap corruption crash with MinGW
   when setting up the PKI or using an X.509 identity certificate.
+- open62541: use after free (crashes) with structures of custom types
+  when data arrived while disconnecting (at IOC exit or `opcuaDisconnect`),
+  after reconnecting to a server with changed custom types,
+  or when values were still queued for a record (#230).
+  The custom type descriptions are now kept as long as data refers to them.
 - UA SDK: segfault when reading string arrays on connection loss.
 - UA SDK: wrong text length when writing `locale|text` and `ns|name` values.
 - UA SDK: selection of the first endpoint in the security setup.
