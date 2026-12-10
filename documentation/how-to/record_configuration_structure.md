@@ -145,6 +145,13 @@ are accessed by other regular input/output records.
   - 
   - Path to element inside an `opcuaItem` structure
     [`.` = hierarchy separator; `<empty>` = root element if no structure]
+* - `cqsize`
+  - `3`
+  - Client-side queue size of the record [int; minimum 3]
+* - `discard`
+  - `old`
+  - Discard policy on client-side queue overrun:
+    [`old`/`new` (drop oldest/drop newest)]
 * - `bini`
   - `read`
   - Behavior at init: `read`/`ignore`/`write`

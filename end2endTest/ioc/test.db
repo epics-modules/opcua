@@ -248,3 +248,12 @@ record(ao, "BrowseMissingOut") {
     field(DTYP, "OPCUA")
     field( OUT, "@$(OPCSUB) ns=$(NS) bn=BrowseTest/DoesNotExist")
 }
+
+# Structure element with its own client queue options
+# (TPRO > 4 prints the parsed link at initialization)
+record(stringin, "VarCheckStructNodeDisplayNameQueue") {
+    field(DTYP, "OPCUA")
+    field( INP, "@VarCheckStructNode element=DisplayName cqsize=7 discard=new")
+    field(SCAN, "I/O Intr")
+    field(TPRO, "5")
+}

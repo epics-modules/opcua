@@ -389,10 +389,12 @@ parseLink (dbCommon *prec, const DBEntry &ent)
         } else if (pinfo->linkedToItem && optname == "qsize") {
             if (epicsParseUInt32(optval.c_str(), &pinfo->queueSize, 0, nullptr))
                 throw std::runtime_error(SB() << "error converting '" << optval << "' to UInt32");
-        } else if (pinfo->linkedToItem && optname == "cqsize") {
+        } else if (optname == "cqsize") {
+            // client queue: per record (also for structure elements)
             if (epicsParseUInt32(optval.c_str(), &pinfo->clientQueueSize, 0, nullptr))
                 throw std::runtime_error(SB() << "error converting '" << optval << "' to UInt32");
-        } else if (pinfo->linkedToItem && optname == "discard") {
+        } else if (optname == "discard") {
+            // for items: server and client queue; for structure elements: client queue
             if (optval == "new")
                 pinfo->discardOldest = false;
             else if (optval == "old")
@@ -472,7 +474,9 @@ parseLink (dbCommon *prec, const DBEntry &ent)
                       << " discard=" << (pinfo->discardOldest ? "old" : "new")
                       << " registered=" << (pinfo->registerNode ? "y" : "n");
         } else {
-            std::cout << " element=" << pinfo->element;
+            std::cout << " element=" << pinfo->element
+                      << " cqsize=" << pinfo->clientQueueSize
+                      << " discard=" << (pinfo->discardOldest ? "old" : "new");
         }
         std::cout << " timestamp=" << linkOptionTimestampString(pinfo->timestamp);
         if (pinfo->timestamp == LinkOptionTimestamp::data)

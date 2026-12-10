@@ -311,6 +311,13 @@ class TestVariable:
         assert wait_for_value("VarCheckInt16OutMonitor", 18)
         assert caget("VarCheckInt16OutNoMonitor") == -5
 
+    def test_element_queue_options(self, test_inst) -> None:
+        _, ioc = test_inst
+        assert "VarCheckStructNodeDisplayNameQueue : element=DisplayName cqsize=7 discard=new" in ioc.output
+        pv = get_pv("VarCheckStructNodeDisplayNameQueue")
+        assert pv.get(use_monitor=False) == "Test struct variable"
+        assert pv.severity == 0
+
     def test_bini(self, test_inst) -> None:
         server, _ = test_inst
         assert caget("VarCheckInt16NoBini") == 0

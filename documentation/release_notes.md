@@ -10,6 +10,8 @@ and a large number of fixes, most of them in the OPC UA security area.
 
 ### What's New
 
+- The `cqsize` and `discard` link options can be used for records
+  linked to structure elements, setting their client-side queue.
 - open62541: support for the v1.4 and v1.5 release series
   (v1.2 and v1.3 are still supported).
 - New end-to-end test suite
