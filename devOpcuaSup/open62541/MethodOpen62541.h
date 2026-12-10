@@ -91,8 +91,10 @@ public:
      *
      * @param[out] arguments  array of input arguments (caller takes ownership)
      * @param[out] noOfArguments  number of input arguments
+     * @param[out] types  custom types the arguments refer to (keep alive while they exist)
      */
-    void copyAndClearInputArguments(UA_Variant *&arguments, size_t &noOfArguments);
+    void copyAndClearInputArguments(UA_Variant *&arguments, size_t &noOfArguments,
+                                    std::shared_ptr<const void> &types);
 
     /**
      * @brief Push the result of a method call to the output arguments and the record.
@@ -130,6 +132,10 @@ private:
     std::vector<std::string> outputNames;  /**< output argument names */
     std::vector<std::string> outputTypes;  /**< output argument types (for show) */
     UA_Variant inputDefaults;              /**< default input arguments (if no input records exist) */
+    std::shared_ptr<const void> inputDefaultsTypes; /**< custom types inputDefaults refers to */
+    // Serializes setting incomingTypes and pushing data into the argument trees
+    // (from the worker and the record threads). Lock order: before dataTreeWriteLock.
+    epicsMutex argumentTypesLock;
 };
 
 } // namespace DevOpcua

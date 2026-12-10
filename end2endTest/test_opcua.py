@@ -874,6 +874,69 @@ class TestCustomStructure:
         server.pause_custom_struct(False)
         self.assert_clean_exit(server, ioc)
 
+    def test_method_with_new_types(self, test_inst) -> None:
+        # Output argument of a custom type (the output values refer to the
+        # custom types) across reconnects to a server that then has more
+        # custom types
+        server, ioc = test_inst
+        for n in range(3):
+            assert caput("MethMakeCustomCount", 7 + n, wait=True)
+            assert caput("MethMakeCustomFactor", 2.0, wait=True)
+            assert caput("MethMakeCustom.PROC", 1, wait=True)
+            assert wait_for_value("MethMakeCustomResultCount", 7 + n, timeout=5.0)
+            assert wait_for_value("MethMakeCustomResultValue", 2.0 * (7 + n))
+            assert caget("MethMakeCustomResultName") == "custom"
+            assert caget("MethMakeCustomResultCount.SEVR") == 0
+
+            server.disconnect_from_clients()
+            assert wait_for_value("VarCheckCustomStructCount.SEVR", 3, timeout=20.0)  # INVALID
+            server.add_custom_type(f"TestMethodStruct{n}")
+            server.reconnect_to_clients()
+            self.assert_structure_updates()
+            assert ioc.is_running()
+        self.assert_clean_exit(server, ioc)
+
+    def test_queued_method_output_with_new_types(self, test_inst) -> None:
+        # An output value of a custom type waits in a record's queue while the
+        # client reconnects to the server, which then has more custom types.
+        # The queued value must reach the record (and still be readable).
+        server, ioc = test_inst
+        self.assert_structure_updates()
+        assert caput("MethMakeCustomResultInner.TPRO", 1, wait=True)
+
+        # Block the processing of the record, then call the method
+        self.iocsh(ioc, "e2eStall MethMakeCustomResultInner")
+        ioc.wait_for_output(r"e2eStall: MethMakeCustomResultInner blocking", timeout=10.0)
+        assert caput("MethMakeCustomCount", 4711, wait=True)
+        assert caput("MethMakeCustomFactor", 1.0, wait=True)
+        assert caput("MethMakeCustom.PROC", 1, wait=True)
+        assert wait_for_value("MethMakeCustomResultCount", 4711, timeout=5.0)
+
+        # Reconnect, with more custom types on the server
+        # (the other items get new data, releasing the old types)
+        server.disconnect_from_clients()
+        assert wait_for_value("VarCheckCustomStructCount.SEVR", 3, timeout=20.0)  # INVALID
+        server.add_custom_type("TestQueuedMethodStruct")
+        server.reconnect_to_clients()
+        self.assert_structure_updates()
+
+        # Release the record: it processes its queue, starting with the old value
+        self.iocsh(ioc, "e2eRelease")
+        ioc.wait_for_output(r"e2eStall: MethMakeCustomResultInner released", timeout=10.0)
+        ioc.wait_for_output(r"MethMakeCustomResultInner: [^\n]* connectionLoss", timeout=10.0)
+        assert caput("MethMakeCustomResultInner.TPRO", 0, wait=True)
+
+        reads = ioc.output[ioc.output.index("e2eStall: MethMakeCustomResultInner released"):]
+        first = re.search(r"MethMakeCustomResultInner: [^\n]*", reads)
+        assert first and " read readComplete " in first.group(0), \
+            f"the queued value did not reach the record: {first and first.group(0)}"
+        if client_library() == "OPEN62541":
+            # (UA SDK can't convert structures to strings)
+            assert re.search(r"MethMakeCustomResultInner: [^\n]* read readComplete [^\n]*\{\s*Code:? 4711\b",
+                             reads), "wrong queued value"
+        assert ioc.is_running()
+        self.assert_clean_exit(server, ioc)
+
     def test_disconnect_connect(self, test_inst) -> None:
         server, ioc = test_inst
         self.assert_structure_updates()

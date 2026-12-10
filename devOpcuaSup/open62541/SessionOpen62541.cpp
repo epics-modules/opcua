@@ -404,6 +404,7 @@ struct CallRequest {
     MethodOpen62541 *method = nullptr;
     UA_Variant *inputArguments = nullptr;
     size_t noOfInputArguments = 0;
+    std::shared_ptr<const void> types;  // custom types the arguments refer to
     ~CallRequest() { UA_Array_delete(inputArguments, noOfInputArguments, &UA_TYPES[UA_TYPES_VARIANT]); }
 };
 
@@ -1086,7 +1087,7 @@ SessionOpen62541::requestCall (MethodOpen62541 &method)
 
     auto cargo = std::make_shared<CallRequest>();
     cargo->method = &method;
-    method.copyAndClearInputArguments(cargo->inputArguments, cargo->noOfInputArguments);
+    method.copyAndClearInputArguments(cargo->inputArguments, cargo->noOfInputArguments, cargo->types);
     caller.pushRequest(cargo, method.recConnector->getRecordPriority());
 }
 

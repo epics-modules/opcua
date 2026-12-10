@@ -412,9 +412,14 @@ MethodOpen62541::readArgumentDefinitions (UA_Client *client)
         setupArguments(client, definitions[0], inputNames, inputTypes, inputTemplate);
         setupArguments(client, definitions[1], outputNames, outputTypes, outputTemplate);
 
+        Guard T(argumentTypesLock);
         Guard G(dataTreeWriteLock);
+        // The templates refer to the session's current custom types:
+        // the data elements and the defaults keep them alive
+        incomingTypes = session->getCustomTypes();
         UA_Variant_clear(&inputDefaults);
         UA_Variant_copy(&inputTemplate, &inputDefaults);
+        inputDefaultsTypes = incomingTypes;
 
         // Set the argument lists (ownership is passed to the root nodes)
         // using ProcessReason::none, so that the records are not processed
@@ -464,16 +469,21 @@ MethodOpen62541::initialize (UA_Client *client)
 }
 
 void
-MethodOpen62541::copyAndClearInputArguments (UA_Variant *&arguments, size_t &noOfArguments)
+MethodOpen62541::copyAndClearInputArguments (UA_Variant *&arguments, size_t &noOfArguments,
+                                             std::shared_ptr<const void> &types)
 {
+    Guard T(argumentTypesLock);
     Guard G(dataTreeWriteLock);
     arguments = nullptr;
     noOfArguments = 0;
 
     const UA_Variant *args = &inputDefaults;
+    types = inputDefaultsTypes;
     auto pd = dataTree.root().lock();
-    if (pd)
+    if (pd) {
         args = &pd->getOutgoingData();
+        types = pd->getOutgoingTypes();
+    }
 
     if (isArgumentList(*args)) {
         if (UA_Array_copy(args->data, args->arrayLength,
@@ -485,6 +495,7 @@ MethodOpen62541::copyAndClearInputArguments (UA_Variant *&arguments, size_t &noO
             UA_Variant keep;
             UA_Variant_copy(args, &keep);
             pd->clearOutgoingData();
+            incomingTypes = types;
             pd->setIncomingData(keep, ProcessReason::none);
         }
     } else if (pd) {
@@ -537,6 +548,10 @@ MethodOpen62541::setCallResult (UA_CallMethodResult &result, const UA_DateTime s
                 UA_Array_delete(result.outputArguments, 0, &UA_TYPES[UA_TYPES_VARIANT]);
             result.outputArguments = nullptr;
             result.outputArgumentsSize = 0;
+            // The outputs were decoded with the session's current custom types:
+            // the data elements and queued updates keep them alive
+            Guard T(argumentTypesLock);
+            incomingTypes = session->getCustomTypes();
             pd->setIncomingData(outputs, ProcessReason::readComplete);
         }
         recConnector->requestRecordProcessing(ProcessReason::writeComplete);

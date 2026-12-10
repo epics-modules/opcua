@@ -143,6 +143,40 @@ record(ai, "MethScaleRangeScaledHigh") {
     field(INP,  "@MethScaleRange element=scaled.High")
 }
 
+# MakeCustom(count, factor) -> result: output argument of a custom (server-defined) type
+record(opcuaMethod, "MethMakeCustom") {
+    field(INP,  "@$(SESS) ns=$(NS);s=Methods.MakeCustom")
+}
+record(longout, "MethMakeCustomCount") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethMakeCustom element=count")
+}
+record(ao, "MethMakeCustomFactor") {
+    field(DTYP, "OPCUA")
+    field(OUT,  "@MethMakeCustom element=factor")
+}
+record(longin, "MethMakeCustomResultCount") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMakeCustom element=result.Count")
+}
+record(ai, "MethMakeCustomResultValue") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMakeCustom element=result.Value")
+    field(PREC, "2")
+}
+record(stringin, "MethMakeCustomResultName") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMakeCustom element=result.Name")
+}
+# Member of a nested custom type: queued values refer to the custom types
+# (own priority: while the test blocks it with e2eStall, other records process)
+record(lsi, "MethMakeCustomResultInner") {
+    field(DTYP, "OPCUA")
+    field(INP,  "@MethMakeCustom element=result.Inner cqsize=15")
+    field(PRIO, "MEDIUM")
+    field(SIZV, "200")
+}
+
 # SetCounter(value): no output arguments
 record(opcuaMethod, "MethSetCounter") {
     field(INP,  "@$(SESS) ns=$(NS);s=Methods.SetCounter")

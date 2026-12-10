@@ -130,11 +130,14 @@ class E2EUserManager(UserManager):
         return None
 
 
-def method_argument(name: str, vtype: ua.VariantType | int, value_rank: int = -1) -> ua.Argument:
-    """Definition of a method argument (vtype: VariantType or numeric ns=0 DataType id)."""
+def method_argument(name: str, vtype: ua.VariantType | int | ua.NodeId, value_rank: int = -1) -> ua.Argument:
+    """Definition of a method argument (vtype: VariantType, numeric ns=0 DataType id, or DataType NodeId)."""
     arg = ua.Argument()
     arg.Name = name
-    arg.DataType = ua.NodeId(vtype.value if isinstance(vtype, ua.VariantType) else vtype)
+    if isinstance(vtype, ua.NodeId):
+        arg.DataType = vtype
+    else:
+        arg.DataType = ua.NodeId(vtype.value if isinstance(vtype, ua.VariantType) else vtype)
     arg.ValueRank = value_rank
     if value_rank > 0:
         arg.ArrayDimensions = [0] * value_rank
@@ -333,6 +336,12 @@ class OpcuaTestServer(Server):
             return ua.Variant(scaled, ua.VariantType.ExtensionObject)
 
         @uamethod
+        def make_custom(parent, count, factor):
+            result = self._custom_struct_value(count)
+            result.Value = count * factor
+            return ua.Variant(result, ua.VariantType.ExtensionObject)
+
+        @uamethod
         async def set_counter(parent, value):
             await counter.write_value(ua.Variant(value, ua.VariantType.Int32))
 
@@ -360,6 +369,9 @@ class OpcuaTestServer(Server):
             ("ScaleRange", scale_range,
              [method_argument("range", ua.ObjectIds.Range), method_argument("factor", double)],
              [method_argument("scaled", ua.ObjectIds.Range)]),
+            ("MakeCustom", make_custom,
+             [method_argument("count", ua.VariantType.Int32), method_argument("factor", double)],
+             [method_argument("result", self.custom_struct_type)]),
             ("SetCounter", set_counter,
              [method_argument("value", ua.VariantType.Int32)],
              []),
@@ -660,6 +672,7 @@ class OpcuaTestServer(Server):
         await self.load_type_definitions()
 
         name = "Sim.TestVarCustomStruct"
+        self.custom_struct_type = struct.data_type
         self.custom_struct_node = await self.nodes.objects.add_variable(
             ua.NodeId(name, self.idx), name, self._custom_struct_value(0), datatype=struct.data_type)
 
