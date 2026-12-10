@@ -88,12 +88,17 @@ Use their GitHub Release Page instead.
 You can use the `devOpcuaSup/open62541/install_open62541.sh` script in the source to automate the build of the open62541 library.
 The script will:
 
-1. Download an appropiate version of the `open62541` source code
+1. Download the `open62541` source code
+   (the version can be given as argument, e.g. `./install_open62541.sh 1.4.16`;
+   without argument, a default version is used)
 2. Build `open62541` as a static library with security support
-3. Create the corresponding `CONFIG_SITE.local` configuration
+   and install it into `devOpcuaSup/open62541/lib-open62541`
+3. Create the corresponding `configure/CONFIG_SITE.local` configuration
+   (an existing file is saved as `CONFIG_SITE.local.bak`)
 
-**Please note**: This requires `curl`, `cmake` and the `openssl-devel`/`libssl-dev` library to be present. For support of structures also `libxml2-devel` / `libxml2-dev`
-is required.
+**Please note**: This requires `curl`, `cmake` and the `openssl-devel`/`libssl-dev` library to be present.
+For support of structures also `libxml2-devel` / `libxml2-dev` is required;
+if it is not found, the script configures the module without structure support.
 
 ### Manual Installation
 
@@ -236,9 +241,28 @@ under Windows.
 You can use the `devOpcuaSup/open62541/install_open62541.ps1` script in the source to automate the build of the open62541 library.
 The script will:
 
-1. Download an appropiate version of the `open62541` source code
+1. Download the `open62541` source code
+   (the version can be given as argument, e.g. `.\install_open62541.ps1 1.4.16`;
+   without argument, a default version is used)
 2. Build `open62541` as a static library with security support
-3. Create the corresponding `CONFIG_SITE.local` configuration
+   and install it into `devOpcuaSup/open62541/lib-open62541`
+3. Create the corresponding `configure/CONFIG_SITE.local` configuration
+   (an existing file is saved as `CONFIG_SITE.local.bak`)
+
+Options:
+
+* `-Architecture x64|Win32|ARM64` selects the target architecture
+  (default `x64`, for `T_A=windows-x64`; use `Win32` for `T_A=win32-x86`).
+* `-OpenSSLRoot <path>` points to the OpenSSL installation.
+  Without it, the script looks in the usual installation locations
+  for the selected architecture.
+* `-LibXml2Root <path>` and `-IconvRoot <path>` point to the libxml2 and iconv
+  installations. If both are given, support for structures is enabled
+  and their paths are added to `CONFIG_SITE.local`;
+  otherwise the module is configured without structure support.
+
+You may have to allow running local scripts, e.g. by using
+`powershell -ExecutionPolicy Bypass -File .\install_open62541.ps1`.
 
 #### Manual Installation
 
