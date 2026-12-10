@@ -7,10 +7,12 @@
 # This is the Windows equivalent of install_open62541.sh.
 #
 # Usage:
-#   .\install_open62541.ps1                  # use default version (1.3.23)
+#   .\install_open62541.ps1                  # use default version (1.5.10)
 #   .\install_open62541.ps1 1.4.8            # build a specific version
 #   .\install_open62541.ps1 -Architecture Win32            # build 32-bit for T_A=win32-x86
 #   .\install_open62541.ps1 -OpenSSLRoot C:\OpenSSL-Win64  # point cmake to OpenSSL
+#   .\install_open62541.ps1 -LibXml2Root C:\libxml2 -IconvRoot C:\iconv
+#                                            # enable structure support (needs libxml2 + iconv)
 #
 # Note: the script may have to be run with an execution policy that allows local scripts:
 #   powershell -ExecutionPolicy Bypass -File .\install_open62541.ps1
@@ -30,20 +32,27 @@ param(
     # Path to a local OpenSSL installation, forwarded to cmake as OPENSSL_ROOT_DIR.
     # Required for the encryption support; e.g. C:\Program Files\OpenSSL-Win64
     # or a vcpkg install directory.
-    [string]$OpenSSLRoot = ''
+    [string]$OpenSSLRoot = '',
+
+    # Paths to local libxml2 and iconv installations (MSVC builds).
+    # Structure and enum support (OPEN62541_USE_XMLPARSER) is only enabled if both are given.
+    [string]$LibXml2Root = '',
+    [string]$IconvRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
 # Default version of open62541 to use
-$DEFAULT_VERSION = '1.3.23'
+$DEFAULT_VERSION = '1.5.10'
 
 # Initialize TLS for reliable downloads (GitHub requires TLS 1.2)
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $SCRIPT_DIR = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BUILD_DIR = Join-Path $SCRIPT_DIR 'temp_build'
+$STAGE_DIR = Join-Path $BUILD_DIR 'install'
 $LIB_DIR = Join-Path $SCRIPT_DIR 'lib-open62541'
+$CONFIG_SITE_LOCAL = Join-Path (Resolve-Path (Join-Path $SCRIPT_DIR '..\..\configure')).Path 'CONFIG_SITE.local'
 $OPEN62541_VERSION = if ($Version) { $Version } else { $DEFAULT_VERSION }
 
 # Check if cmake is available
@@ -53,18 +62,25 @@ if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
-# Check if OpenSSL is available if encryption is enabled (default)
-if ('OPENSSL' -eq 'OPENSSL' -and $OpenSSLRoot -eq '') {
+# Structure support needs both libxml2 and iconv
+$UseXmlParser = ($LibXml2Root -ne '' -and $IconvRoot -ne '')
+if (-not $UseXmlParser) {
+    Write-Host 'Warning: -LibXml2Root and -IconvRoot not both given.'
+    Write-Host '         Building without structure support (OPEN62541_USE_XMLPARSER = NO).'
+}
+
+# Check if OpenSSL is available (encryption support is always enabled)
+if ($OpenSSLRoot -eq '') {
     Write-Host 'Checking for OpenSSL development files...'
-    # Check common OpenSSL installation paths
-    $opensslCheckPaths = @(
-        'C:\OpenSSL-Win64',
-        'C:\OpenSSL-Win32',
-        'C:\Program Files\OpenSSL-Win64',
-        'C:\Program Files\OpenSSL-Win32',
-        'C:\vcpkg\installed\x64-windows',
-        'C:\vcpkg\installed\x86-windows'
-    )
+    # Check common OpenSSL installation paths matching the target architecture
+    $opensslCheckPaths = switch ($Architecture) {
+        'x64'   { @('C:\OpenSSL-Win64', 'C:\Program Files\OpenSSL-Win64',
+                    'C:\Program Files\OpenSSL', 'C:\vcpkg\installed\x64-windows') }
+        'Win32' { @('C:\OpenSSL-Win32', 'C:\Program Files (x86)\OpenSSL-Win32',
+                    'C:\Program Files\OpenSSL-Win32', 'C:\vcpkg\installed\x86-windows') }
+        'ARM64' { @('C:\OpenSSL-ARM64', 'C:\Program Files\OpenSSL-Win64-ARM',
+                    'C:\vcpkg\installed\arm64-windows') }
+    }
     $opensslFound = $false
     foreach ($path in $opensslCheckPaths) {
         if (Test-Path $path) {
@@ -145,12 +161,8 @@ if ('OPENSSL' -eq 'OPENSSL' -and $OpenSSLRoot -eq '') {
     }
 }
 
-Write-Host "Removing any existing build and library directory..."
 if (Test-Path $BUILD_DIR) { Remove-Item -Recurse -Force $BUILD_DIR }
-if (Test-Path $LIB_DIR) { Remove-Item -Recurse -Force $LIB_DIR }
-
 New-Item -ItemType Directory -Path $BUILD_DIR -Force | Out-Null
-New-Item -ItemType Directory -Path $LIB_DIR -Force | Out-Null
 
 # Download and extract open62541 source
 Write-Host "Downloading open62541 version $OPEN62541_VERSION..."
@@ -175,11 +187,20 @@ try {
     Write-Host "Falling back to ZIP download... $($_.Exception.Message)"
     $ZIP = "https://github.com/open62541/open62541/archive/refs/tags/v$OPEN62541_VERSION.zip"
     $ZIPFILE = Join-Path $BUILD_DIR 'open62541.zip'
-    Invoke-WebRequest -Uri $ZIP -OutFile $ZIPFILE -UseBasicParsing
-    
+    try {
+        Invoke-WebRequest -Uri $ZIP -OutFile $ZIPFILE -UseBasicParsing
+    } catch {
+        Write-Host "Error: Failed to download open62541 v$OPEN62541_VERSION (does that version exist?)." -ForegroundColor Red
+        Write-Host "       $($_.Exception.Message)"
+        Remove-Item -Recurse -Force $BUILD_DIR
+        exit 1
+    }
+
     $EXTRACT_DIR = Join-Path $BUILD_DIR 'extract'
     Expand-Archive -Path $ZIPFILE -DestinationPath $EXTRACT_DIR -Force
-    Get-ChildItem -Path $EXTRACT_DIR | Move-Item -Destination $BUILD_DIR -Force
+    # The archive contains a single top-level folder (open62541-<version>): move its contents
+    $topDir = (Get-ChildItem -Path $EXTRACT_DIR -Directory | Select-Object -First 1).FullName
+    Get-ChildItem -Path $topDir -Force | Move-Item -Destination $BUILD_DIR -Force
     Remove-Item -Recurse -Force $EXTRACT_DIR
     Remove-Item -Force $ZIPFILE
 }
@@ -193,21 +214,20 @@ $CMAKE_ARGS = @(
     '-B', $BUILD_CONFIG_DIR,
     '-DBUILD_SHARED_LIBS=OFF',
     '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
-    "-DCMAKE_INSTALL_PREFIX=$LIB_DIR",
+    "-DCMAKE_INSTALL_PREFIX=$STAGE_DIR",
+    '-DCMAKE_INSTALL_LIBDIR=lib',
     '-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF',
     "-DOPEN62541_VERSION=v$OPEN62541_VERSION",
-    '-DUA_ENABLE_ENCRYPTION=OPENSSL',
-    "-DCMAKE_EXE_LINKER_FLAGS=`"-LIBPATH:$OPENSSL_LIB_DIR`""
+    '-DUA_ENABLE_ENCRYPTION=OPENSSL'
 )
 
-# Add architecture for Visual Studio generator
-try {
-    $cmakeHelp = & cmake --help 2>&1
-    if ($cmakeHelp -match 'Visual Studio') {
-        $CMAKE_ARGS += @('-A', $Architecture)
-    }
-} catch {
-    Write-Host "Warning: Could not check cmake generator: $_"
+# The architecture (-A) can only be passed to the Visual Studio generators.
+# Other generators (Ninja, NMake) build for the architecture of the developer shell.
+if (-not $env:CMAKE_GENERATOR -or $env:CMAKE_GENERATOR -match 'Visual Studio') {
+    $CMAKE_ARGS += @('-A', $Architecture)
+} else {
+    Write-Host "Note: CMAKE_GENERATOR=$($env:CMAKE_GENERATOR) - not passing -A $Architecture;"
+    Write-Host '      make sure the developer shell targets the intended architecture.'
 }
 
 if ($OpenSSLRoot -ne '') {
@@ -225,7 +245,7 @@ Write-Host 'Building open62541...'
 & cmake --build $BUILD_CONFIG_DIR --config RelWithDebInfo --parallel
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'Error: build failed.' -ForegroundColor Red
-   # exit 1
+    exit 1
 }
 
 Write-Host 'Installing open62541...'
@@ -235,22 +255,34 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# Only replace an existing installation after a successful build
+if (Test-Path $LIB_DIR) { Remove-Item -Recurse -Force $LIB_DIR }
+Move-Item -Path $STAGE_DIR -Destination $LIB_DIR
 Remove-Item -Recurse -Force $BUILD_DIR
 
 # Create config file
-Write-Host 'Writing configuration to CONFIG_SITE.local...'
-$configContent = @"
-OPEN62541 = `$`(TOP)/devOpcuaSup/open62541/lib-open62541
-OPEN62541_DEPLOY_MODE = EMBED
-OPEN62541_USE_CRYPTO = YES
-OPEN62541_USE_XMLPARSER = YES
-"@
+$configLines = @(
+    'OPEN62541 = $(TOP)/devOpcuaSup/open62541/lib-open62541',
+    'OPEN62541_DEPLOY_MODE = EMBED',
+    'OPEN62541_LIB_DIR = $(OPEN62541)/lib',
+    'OPEN62541_USE_CRYPTO = YES'
+)
+if ($UseXmlParser) {
+    $configLines += @(
+        'OPEN62541_USE_XMLPARSER = YES',
+        "LIBXML2 = $($LibXml2Root -replace '\\', '/')",
+        "ICONV = $($IconvRoot -replace '\\', '/')"
+    )
+} else {
+    $configLines += 'OPEN62541_USE_XMLPARSER = NO'
+}
 
-$configPath = Join-Path (Resolve-Path (Join-Path (Split-Path $SCRIPT_DIR -Parent) '..')).Path 'configure'
-$configPath = Join-Path $configPath 'CONFIG_SITE.local'
-
-$configContent | Out-File -FilePath $configPath -Encoding ASCII -Force
-Write-Host "Successfully wrote configuration to $configPath"
+if (Test-Path $CONFIG_SITE_LOCAL) {
+    Copy-Item -Path $CONFIG_SITE_LOCAL -Destination "$CONFIG_SITE_LOCAL.bak" -Force
+    Write-Host "Existing $CONFIG_SITE_LOCAL saved as CONFIG_SITE.local.bak"
+}
+Write-Host "Writing configuration to $CONFIG_SITE_LOCAL..."
+$configLines | Out-File -FilePath $CONFIG_SITE_LOCAL -Encoding ASCII -Force
 
 Write-Host "open62541 version $OPEN62541_VERSION installed successfully." -ForegroundColor Green
 Write-Host "You should now be able to build the OPC UA support in EPICS." -ForegroundColor Green

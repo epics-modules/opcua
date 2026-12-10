@@ -8,6 +8,7 @@
 /include/
 /templates/
 /configure/*.local
+/configure/*.local.bak
 /documentation/build/
 envPaths
 
@@ -37,3 +38,7 @@ O.*/
 *.filters
 *.user
 /devOpcuaSup/opcuaIoc/x64
+
+# Created by devOpcuaSup/open62541/install_open62541.{sh,ps1}
+/devOpcuaSup/open62541/lib-open62541/
+/devOpcuaSup/open62541/temp_build/
