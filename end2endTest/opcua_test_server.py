@@ -8,6 +8,7 @@ from types import TracebackType
 from typing import Any, Self
 
 from asyncua import Server, ua
+from asyncua.common.type_dictionary_builder import DataTypeDictionaryBuilder
 from asyncua.crypto.permission_rules import User, UserRole
 from asyncua.crypto.truststore import TrustStore
 from asyncua.crypto.validator import CertificateValidator, CertificateValidatorOptions
@@ -17,6 +18,8 @@ from asyncua.server.user_managers import UserManager
 NS_URI = "http://epics-controls.org/OpcUa"
 RAMP_MAX_VALUE = 1000
 RAMP_UPDATE_PERIOD_S = 1
+CUSTOM_STRUCT_UPDATE_PERIOD_S = 0.1
+CUSTOM_STRUCT_NAME = "custom"
 
 
 @dataclass
@@ -91,6 +94,9 @@ class OpcuaTestServer(Server):
         self.exception = None
         self.stop_requested = None
         self.idx = None
+        self.custom_struct_node = None
+        self.custom_struct_paused = threading.Event()
+        self.type_dict_builder = None
 
         super().__init__()
         self.set_endpoint(endpoint)
@@ -452,15 +458,93 @@ class OpcuaTestServer(Server):
         await browse.add_variable(
             ua.NodeId(5006, self.idx), f"{self.idx}:Dup", ua.Variant(2, ua.VariantType.Int32))
 
+        await self._add_custom_struct()
+
         async with self:
-            ramp_task = asyncio.create_task(self._ramp_loop())
+            tasks = [
+                asyncio.create_task(self._ramp_loop()),
+                asyncio.create_task(self._custom_struct_loop()),
+            ]
 
             try:
                 self.ready.set()
                 await self.stop_requested.wait()
             finally:
-                ramp_task.cancel()
-                try:
-                    await ramp_task
-                except asyncio.CancelledError:
-                    pass
+                for task in tasks:
+                    task.cancel()
+                for task in tasks:
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+
+    async def _add_custom_struct(self) -> None:
+        """Add a variable of a custom (server-defined) structure type.
+
+        The type is described in an OPC Binary type dictionary
+        that the client reads at connect.
+        """
+        builder = DataTypeDictionaryBuilder(self, self.idx, NS_URI, "TestDictionary")
+        await builder.init()
+        self.type_dict_builder = builder
+        inner = await builder.create_data_type("TestInner")
+        inner.add_field("Code", ua.VariantType.Int32)
+        inner.add_field("Label", ua.VariantType.String)
+        struct = await builder.create_data_type("TestStruct")
+        struct.add_field("Count", ua.VariantType.Int32)
+        struct.add_field("Value", ua.VariantType.Double)
+        struct.add_field("Name", ua.VariantType.String)
+        struct.add_field("Inner", inner)
+        await builder.set_dict_byte_string()
+        await self.load_type_definitions()
+
+        name = "Sim.TestVarCustomStruct"
+        self.custom_struct_node = await self.nodes.objects.add_variable(
+            ua.NodeId(name, self.idx), name, self._custom_struct_value(0), datatype=struct.data_type)
+
+    async def _add_custom_type(self, name: str) -> None:
+        struct = await self.type_dict_builder.create_data_type(name)
+        struct.add_field("Number", ua.VariantType.Int32)
+        await self.type_dict_builder.set_dict_byte_string()
+
+    def add_custom_type(self, name: str) -> None:
+        """Add another custom structure type to the type dictionary.
+
+        Simulates a change of the server's types (e.g. a new PLC program);
+        clients see it after reconnecting.
+        """
+        fut = asyncio.run_coroutine_threadsafe(self._add_custom_type(name), self.loop)
+        return fut.result(timeout=10)
+
+    @staticmethod
+    def _custom_struct_value(count: int) -> Any:
+        value = ua.TestStruct()
+        value.Count = count
+        value.Value = count / 2
+        value.Name = CUSTOM_STRUCT_NAME
+        value.Inner = ua.TestInner()
+        value.Inner.Code = count
+        value.Inner.Label = CUSTOM_STRUCT_NAME
+        return value
+
+    def pause_custom_struct(self, paused: bool = True) -> None:
+        """Pause (or resume) the periodic updates of the custom structure."""
+        if paused:
+            self.custom_struct_paused.set()
+        else:
+            self.custom_struct_paused.clear()
+
+    def write_custom_struct(self, count: int) -> None:
+        """Write the custom structure once (e.g. while the updates are paused)."""
+        fut = asyncio.run_coroutine_threadsafe(
+            self.custom_struct_node.write_value(self._custom_struct_value(count)), self.loop)
+        return fut.result(timeout=10)
+
+    async def _custom_struct_loop(self) -> None:
+        """Update the custom structure frequently, so that data arrives while the client disconnects."""
+        count = 0
+        while True:
+            if not self.custom_struct_paused.is_set():
+                count = 0 if count >= RAMP_MAX_VALUE else count + 1
+                await self.custom_struct_node.write_value(self._custom_struct_value(count))
+            await asyncio.sleep(CUSTOM_STRUCT_UPDATE_PERIOD_S)

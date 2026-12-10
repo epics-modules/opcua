@@ -74,6 +74,28 @@ class ItemOpen62541;
 struct WriteRequest;
 struct ReadRequest;
 
+#ifdef HAS_XMLPARSER
+/**
+ * @brief Set of custom data type descriptions read from a server.
+ *
+ * Data decoded with these types refers to the descriptions.
+ * Everything that holds such data (cached values, queued updates,
+ * write requests) shares the ownership of the set it was decoded with,
+ * so that a set is freed only when no data refers to it anymore.
+ */
+struct CustomTypeSet {
+    std::vector<UA_DataType> types;                       /**< type descriptions */
+    std::unordered_map<UA_NodeId, EnumChoices> enums;     /**< choices of the enum types */
+    UA_DataTypeArray *array = nullptr;                    /**< types array for the client config */
+    CustomTypeSet() = default;
+    CustomTypeSet(const CustomTypeSet &) = delete;
+    CustomTypeSet &operator=(const CustomTypeSet &) = delete;
+    ~CustomTypeSet();
+    /** @brief Free the resources of type descriptions and clear the vector */
+    static void freeTypes(std::vector<UA_DataType> &types);
+};
+#endif
+
 /**
  * @brief Enum for the requested security mode
  */
@@ -220,6 +242,20 @@ public:
     const EnumChoices* getEnumChoices(const UA_NodeId* typeId);
 #else
     const EnumChoices* getEnumChoices(const UA_NodeId*) { return nullptr; }
+#endif
+
+    /**
+     * @brief Get the custom data type descriptions currently used for decoding.
+     *
+     * Data decoded now refers to these descriptions; holding the returned
+     * pointer keeps them alive (also after the session has dropped them).
+     *
+     * @return shared pointer to the current custom types (nullptr if none)
+     */
+#ifdef HAS_XMLPARSER
+    std::shared_ptr<const void> getCustomTypes();
+#else
+    std::shared_ptr<const void> getCustomTypes() { return nullptr; }
 #endif
 
     /**
@@ -493,7 +529,7 @@ private:
 
     /** open62541 interfaces */
     UA_Client *client;                                            /**< low level handle for this session */
-    epicsMutex clientlock;                                        /**< lock for client implementation */
+    mutable epicsMutex clientlock;                                /**< lock for client implementation */
     epicsMutex connectHandlerLock;                                /**< held while setting up a (re)connected session */
     UA_SecureChannelState channelState;                           /**< status for this session */
     UA_SessionState sessionState;                                 /**< status for this session */
@@ -507,6 +543,8 @@ private:
 
 #ifdef HAS_XMLPARSER
     /** open62541 type dictionary handling */
+    std::shared_ptr<CustomTypeSet> customTypeSet;                 /**< current custom types (clientlock) */
+    // Used while reading the types, then moved into customTypeSet
     std::vector<UA_DataType> customTypes;                         /**< descriptions of custom (non-standard) OPC-UA types */
     std::map<std::string, UA_NodeId> binaryTypeIds;               /**< server defined binary ids of custom types */
     std::unordered_map<UA_NodeId, EnumChoices> enumTypes;         /**< all the enum definitions from the server */
@@ -519,7 +557,7 @@ private:
     UA_StatusCode enumChoiceIteratorCallback(const UA_NodeId& childId, const UA_NodeId& referenceTypeId, EnumChoices& enumChoices);
     UA_StatusCode dictIteratorCallback(const UA_NodeId& childId, const UA_NodeId& referenceTypeId);
     UA_StatusCode typeIteratorCallback(const UA_NodeId& childId, const UA_NodeId& referenceTypeId, const UA_QualifiedName& typeName);
-    void showCustomDataTypes(int level) const;
+    void showCustomDataTypes(const CustomTypeSet &set, int level) const;
 #endif
 };
 

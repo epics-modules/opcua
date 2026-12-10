@@ -179,6 +179,41 @@ record(ai, "VarCheckStructNodeUnitId") {
     field(SCAN, "I/O Intr")
 }
 
+# Structure of a custom (server-defined) type
+record(opcuaItem, "VarCheckCustomStruct") {
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestVarCustomStruct")
+    field(SCAN, "I/O Intr")
+}
+
+record(longin, "VarCheckCustomStructCount") {
+    field(DTYP, "OPCUA")
+    field( INP, "@VarCheckCustomStruct element=Count")
+    field(SCAN, "I/O Intr")
+}
+
+record(ai, "VarCheckCustomStructValue") {
+    field(DTYP, "OPCUA")
+    field( INP, "@VarCheckCustomStruct element=Value")
+    field(SCAN, "I/O Intr")
+    field(PREC, "1")
+}
+
+record(stringin, "VarCheckCustomStructName") {
+    field(DTYP, "OPCUA")
+    field( INP, "@VarCheckCustomStruct element=Name")
+    field(SCAN, "I/O Intr")
+}
+
+# Member of a nested custom type: queued values refer to the custom types
+# (HIGH priority: while the test blocks it with e2eStall, other records process)
+record(lsi, "VarCheckCustomStructInner") {
+    field(DTYP, "OPCUA")
+    field( INP, "@VarCheckCustomStruct element=Inner cqsize=15")
+    field(SCAN, "I/O Intr")
+    field(PRIO, "HIGH")
+    field(SIZV, "200")
+}
+
 record(ai, "VarCheckStaticTimeStamp") {
     field(DTYP, "OPCUA")
     field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestStaticTimestamp")

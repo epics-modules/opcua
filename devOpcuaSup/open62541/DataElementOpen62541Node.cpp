@@ -218,8 +218,20 @@ DataElementOpen62541Node::setIncomingData (const UA_Variant &value, ProcessReaso
     // Cache this element. We can make a shallow copy because
     // ItemOpen62541::setIncomingData marks the original response data as "ours".
     // Member data is owned by the [ROOT] element.
-    UA_Variant_clear(&incomingData);
-    incomingData = value;
+    // Keep the custom types of the data alive while caching it:
+    // replace them only after the old data was cleared.
+    {
+        Guard G(outgoingLock);
+        UA_Variant_clear(&incomingData);
+        incomingData = value;
+        if (incomingTypes != pitem->incomingTypes) {
+            // The mapping refers to the (old) type descriptions: recreate it
+            elementMap.clear();
+            timesrc = -1;
+            mapped = false;
+            incomingTypes = pitem->incomingTypes;
+        }
+    }
 
     if (UA_Variant_isEmpty(&value))
         return;
@@ -368,6 +380,7 @@ DataElementOpen62541Node::getOutgoingData ()
 
     UA_Variant_clear(&outgoingData);
     UA_Variant_copy(&incomingData, &outgoingData);
+    outgoingTypes = incomingTypes;
     isdirty = false;
     const UA_DataType *type = outgoingData.type;
     void *container = outgoingData.data;
