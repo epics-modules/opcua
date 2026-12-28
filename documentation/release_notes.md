@@ -5,11 +5,28 @@
 ## Release 0.12.0 (unreleased - draft)
 
 Support for the open62541 v1.4 and v1.5 release series,
+addressing nodes by browse path, much faster processing of large structures,
+a technical preview of OPC UA method calls,
 an end-to-end test suite that runs in CI for all client libraries and platforms,
-and a large number of fixes, most of them in the OPC UA security area.
+and a large number of fixes, many of them in the OPC UA security area.
 
 ### What's New
 
+- Records linked to structure elements are by default only processed
+  when the value of their element or the status has changed (#223).
+  The new link option `update=always` restores the previous behavior.
+  This changes existing behavior, see [Notes for Updating](#notes-for-updating-0-12)
+  and [Updating Only Changed Elements](#updating-only-changed-elements).
+- Nodes can be identified by a browse path (sequence of BrowseNames)
+  instead of a NodeId (#215),
+  using the `bn` link option or the info item `opcua:BROWSENAME`,
+  see [Identifying Nodes by BrowseName](#identifying-nodes-by-browsename).
+- UA SDK: updates of large structures are processed much faster (#194).
+  In benchmarks with about 100,000 elements,
+  updates were at least 50 times faster than before.
+- Timing statistics for the data change callbacks of each subscription,
+  shown by `opcuaShow` and reset by
+  `opcuaOptions <subscription> resetstats=1`.
 - The `cqsize` and `discard` link options can be used for records
   linked to structure elements, setting their client-side queue.
 - _Technical preview:_
@@ -62,6 +79,13 @@ and a large number of fixes, most of them in the OPC UA security area.
 
 ### Fixed Bugs
 
+- UA SDK: crashes (segfault or double free) with structured data
+  when a connection was lost or re-established
+  while data was coming in (#142).
+- Incoming data and events for a record were queued
+  without holding the lock of its record connector.
+- Undefined behavior when an update was discarded
+  from a client-side queue with a size of 1.
 - Crash or hang when exiting the IOC while a session is (re)connecting.
 - `opcuaDisconnect` suspends automatic connection attempts
   until the next `opcuaConnect`
@@ -90,7 +114,8 @@ and a large number of fixes, most of them in the OPC UA security area.
 - open62541: X.509 user authentication works with v1.4 and newer;
   fixed the check and a leak of the X.509 identity certificate.
 - open62541: heap corruption crash with MinGW
-  when setting up the PKI or using an X.509 identity certificate.
+  when setting up the PKI, using an X.509 identity certificate,
+  or writing string, byte string and union values.
 - open62541: use after free (crashes) with structures of custom types
   when data arrived while disconnecting (at IOC exit or `opcuaDisconnect`),
   after reconnecting to a server with changed custom types,
@@ -109,8 +134,20 @@ and a large number of fixes, most of them in the OPC UA security area.
 - UA SDK: `UaPlatformLayer::cleanup()` is called on exit.
 - Build fix for gcc 15.
 
+(notes-for-updating-0-12)=
+
 ### Notes for Updating
 
+- Records linked to structure elements are no longer processed
+  for every update of the structure,
+  but only when the value of their element or the status has changed.
+  For unchanged elements, the time stamp (`TIME` field) is not updated
+  and forward links (`FLNK`) are not processed.
+  Set `update=always` in the link of records that depend on being processed
+  for every update (e.g., heartbeats or watchdogs),
+  or in the link of the `opcuaItem` record
+  to make it the default for all its element records.
+  (open62541 before v1.3 always processes the records for every update.)
 - Applications that include `devOpcua.dbd` directly (instead of `opcua.dbd`)
   need to include the new `opcuaMethodRecord.dbd` as well.
 - `opcuaShow` output and verbosity levels have changed.
@@ -118,7 +155,10 @@ and a large number of fixes, most of them in the OPC UA security area.
 - open62541 v1.3 does not build with OpenSSL 4.
   Use OpenSSL 3, or open62541 v1.4 or v1.5.
 
-Updating to release 0.12 (from 0.11) is considered low-risk for all users.
+Updating to release 0.12 (from 0.11) is considered low-risk
+for users that only access scalar and array variables.
+Users of structured data should check
+if any of their records depend on being processed for every update (see above).
 
 Thanks to all contributors,
 especially Karl Vestin (ESS) for the updated end-to-end test suite,
