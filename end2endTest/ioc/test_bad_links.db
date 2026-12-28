@@ -1,0 +1,40 @@
+# opcuaItem and opcuaMethod records with invalid links (see TestInvalidLinks)
+
+record(opcuaItem, "GoodItem") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestVarCustomStruct")
+    field(SCAN, "I/O Intr")
+}
+record(longin, "GoodItemElement") {
+    field(DTYP, "OPCUA")
+    field( INP, "@GoodItem element=Count")
+    field(SCAN, "I/O Intr")
+}
+
+# Item records can't be linked to other item records
+record(opcuaItem, "BadItemToItem") {
+    field(DTYP, "OPCUA")
+    field( INP, "@GoodItem")
+    field(SCAN, "I/O Intr")
+}
+record(opcuaItem, "BadItemToItemElement") {
+    field(DTYP, "OPCUA")
+    field( INP, "@GoodItem element=Inner")
+    field(SCAN, "I/O Intr")
+}
+record(opcuaMethod, "BadMethodToItem") {
+    field(DTYP, "OPCUA")
+    field( INP, "@GoodItem")
+}
+
+# Link to something that doesn't exist
+record(opcuaItem, "BadItemUnknown") {
+    field(DTYP, "OPCUA")
+    field( INP, "@NoSuchRecord element=Inner")
+    field(SCAN, "I/O Intr")
+}
+record(opcuaItem, "BadItemPini") {
+    field(DTYP, "OPCUA")
+    field( INP, "@NoSuchRecord")
+    field(PINI, "YES")
+}

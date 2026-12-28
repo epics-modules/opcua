@@ -79,6 +79,7 @@ The tests cover:
 * OPC UA timestamps
 * BINI read, write and ignore behaviour
 * Invalid NodeIds and datatype mismatches
+* Invalid links of `opcuaItem` and `opcuaMethod` records (records in `ioc/test_bad_links.db`)
 * Performance and repeated access
 * Method calls (`opcuaMethod` record, records in `ioc/test_methods.db`):
   scalar, string, array and structured arguments, multiple output arguments,

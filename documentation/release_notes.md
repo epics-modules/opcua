@@ -82,6 +82,11 @@ and a large number of fixes, many of them in the OPC UA security area.
 - UA SDK: crashes (segfault or double free) with structured data
   when a connection was lost or re-established
   while data was coming in (#142).
+- Crash at IOC start when an `opcuaItem` record was linked
+  to another `opcuaItem` record (#154).
+  Such links are now rejected with an error message.
+- Crash when processing (or writing to the `READ`, `WRITE` or `WOC` field of)
+  an `opcuaItem` record with an invalid link.
 - Incoming data and events for a record were queued
   without holding the lock of its record connector.
 - Undefined behavior when an update was discarded
