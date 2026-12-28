@@ -4,6 +4,14 @@
 The `opcuaMethod` record type and support for calling OPC UA methods.
 :::
 
+:::{important}
+Method support is a _technical preview_ in release 0.12.
+The record type, its fields and link options may still change
+in future releases, without keeping backward compatibility.
+Please try it and report your findings in the
+[issue tracker](https://github.com/epics-modules/opcua/issues).
+:::
+
 This guide shows how to configure EPICS records
 for calling methods on the OPC UA server.
 This is achieved using the `opcuaMethod` record type

@@ -29,7 +29,7 @@ The states of `mbbi` / `mbbo` records can be read from the server
 * `opcuaItem`:
   Used for structured data *(added in v0.3.0)*.
 * `opcuaMethod`:
-  Used for calling methods *(added in v0.12.0)*,
+  Used for calling methods *(added in v0.12.0 as a technical preview)*,
   see
   [EPICS Records for Method Calls](../how-to/record_configuration_method.md).
 
