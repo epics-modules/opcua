@@ -162,7 +162,7 @@ jobs:
     - name: Build and install end2end test dependencies
       if: steps.install-sdk.outputs.skip != 'true'
       run: |
-        python -m pip install pytest asyncua pyepics run-iocsh
+        python -m pip install pytest "asyncua<3" pyepics run-iocsh
         # gdb: thread dumps of hanging IOCs
         sudo apt-get update
         sudo apt-get -y install gdb

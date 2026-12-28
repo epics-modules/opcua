@@ -19,7 +19,7 @@ Required Python version >= 3.11.
 Required Python packages:
 
 ```shell
-python3 -m pip install pytest asyncua pyepics run-iocsh
+python3 -m pip install pytest "asyncua<3" pyepics run-iocsh
 ```
 
 Build the standalone test IOC:

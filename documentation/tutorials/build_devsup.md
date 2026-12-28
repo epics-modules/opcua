@@ -57,7 +57,7 @@ This is a standard EPICS module.
    It needs Python (>= 3.11) and a few Python packages:
 
    ```bash
-   python3 -m pip install pytest asyncua pyepics run-iocsh
+   python3 -m pip install pytest "asyncua<3" pyepics run-iocsh
    make -C end2endTest/ioc
    pytest -v end2endTest
    ```
