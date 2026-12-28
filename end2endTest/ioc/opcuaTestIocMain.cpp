@@ -24,9 +24,10 @@ void stallThread(void *arg)
     printf("e2eStall: %s blocking\n", prec->name);
     fflush(stdout);
     epicsEventWaitWithTimeout(stallRelease, 60.0);
-    dbScanUnlock(prec);
+    // Print before unlocking: the tests look for the record's output after this line
     printf("e2eStall: %s released\n", prec->name);
     fflush(stdout);
+    dbScanUnlock(prec);
 }
 
 const iocshArg stallArg0 = {"record name", iocshArgString};
