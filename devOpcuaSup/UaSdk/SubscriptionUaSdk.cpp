@@ -181,6 +181,7 @@ SubscriptionUaSdk::create ()
                 &puasubscription);
 
     if (status.isBad()) {
+        puasubscription = nullptr;
         errlogPrintf("OPC UA subscription %s: createSubscription on session %s failed (%s)\n",
                      name.c_str(), psessionuasdk->getName().c_str(), status.toString().toUtf8());
     } else {
@@ -198,6 +199,15 @@ SubscriptionUaSdk::addMonitoredItems ()
     OpcUa_UInt32 i;
     UaMonitoredItemCreateRequests monitoredItemCreateRequests;
     UaMonitoredItemCreateResults monitoredItemCreateResults;
+
+    // Creating the subscription failed (e.g., the connection was lost again):
+    // it will be created after the next reconnect
+    if (!puasubscription) {
+        for (auto &it : items)
+            if (it->isResolved())
+                it->setIncomingEvent(ProcessReason::connectionLoss);
+        return;
+    }
 
     // Items with unresolved browse paths are not monitored;
     // the client handle is the index into the items vector

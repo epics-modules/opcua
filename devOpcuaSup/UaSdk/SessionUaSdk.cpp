@@ -1499,6 +1499,12 @@ void SessionUaSdk::connectionStatusChanged (
             resolveBrowsePaths();
             registerNodes();
             createAllSubscriptions();
+        } else {
+            // Reconnected with the existing session: create the subscriptions
+            // that could not be created before (e.g., connection lost in between)
+            for (auto &it : subscriptions)
+                if (!it.second->isCreated())
+                    it.second->create();
         }
         if (serverConnectionStatus != UaClient::ConnectionWarningWatchdogTimeout) {
             initializeMethods();
