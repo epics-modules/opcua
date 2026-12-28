@@ -87,6 +87,9 @@ and a large number of fixes, many of them in the OPC UA security area.
   Such links are now rejected with an error message.
 - Crash when processing (or writing to the `READ`, `WRITE` or `WOC` field of)
   an `opcuaItem` record with an invalid link.
+- UA SDK: crash when the connection was lost (again)
+  while the subscriptions were being created.
+  They are now created after the next reconnect.
 - Incoming data and events for a record were queued
   without holding the lock of its record connector.
 - Undefined behavior when an update was discarded

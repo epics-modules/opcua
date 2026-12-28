@@ -165,6 +165,13 @@ public:
     void addMonitoredItems();
 
     /**
+     * @brief Check if the subscription has been created on the server.
+     *
+     * @return true if the low level subscription exists
+     */
+    bool isCreated() const { return puasubscription != nullptr; }
+
+    /**
      * @brief Clear connection to driver level.
      *
      * Clears the internal pointer to the driver level subscription that was
