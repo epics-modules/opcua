@@ -39,7 +39,7 @@ and a large number of fixes, many of them in the OPC UA security area.
 - open62541: support for the v1.4 and v1.5 release series
   (v1.2 and v1.3 are still supported).
 - New end-to-end test suite
-  (Python/pytest, with an `asyncua` based test server):
+  (Python/pytest, with a test server based on `asyncua` < 3):
   connection handling, reading and writing of all supported data types,
   arrays, timestamps, BINI behavior, negative tests,
   and OPC UA security (message security modes and policies,
@@ -115,7 +115,8 @@ and a large number of fixes, many of them in the OPC UA security area.
   fixed the check and a leak of the X.509 identity certificate.
 - open62541: heap corruption crash with MinGW
   when setting up the PKI, using an X.509 identity certificate,
-  or writing string, byte string and union values.
+  or writing string, byte string and union values
+  or structure members.
 - open62541: use after free (crashes) with structures of custom types
   when data arrived while disconnecting (at IOC exit or `opcuaDisconnect`),
   after reconnecting to a server with changed custom types,
@@ -148,6 +149,12 @@ and a large number of fixes, many of them in the OPC UA security area.
   or in the link of the `opcuaItem` record
   to make it the default for all its element records.
   (open62541 before v1.3 always processes the records for every update.)
+- After `opcuaDisconnect`, a session stays disconnected
+  until `opcuaConnect` is called, also with `autoconnect=y`.
+  A session that loses an established connection
+  always reconnects, also with `autoconnect=n`.
+- open62541: revocation lists of trusted CAs in the PKI are now used,
+  so connections to servers with a revoked certificate are rejected.
 - Applications that include `devOpcua.dbd` directly (instead of `opcua.dbd`)
   need to include the new `opcuaMethodRecord.dbd` as well.
 - `opcuaShow` output and verbosity levels have changed.
@@ -162,7 +169,8 @@ if any of their records depend on being processed for every update (see above).
 
 Thanks to all contributors,
 especially Karl Vestin (ESS) for the updated end-to-end test suite,
-and Dirk Zimoch.
+Dirk Zimoch,
+and Han Lee for reporting the use after free at IOC exit (#230).
 As always: Please report any unexpected findings in the
 [issue tracker](https://github.com/epics-modules/opcua/issues).
 
