@@ -721,6 +721,55 @@ class TestNegative:
         assert caget("VarCheckInt16OutNoWrite", timeout=20) == 221
 
 
+class TestInvalidLinks:
+    """opcuaItem/opcuaMethod records with invalid links report an error and don't crash the IOC."""
+
+    RECORDS = ("BadItemToItem", "BadItemToItemElement", "BadItemUnknown", "BadItemPini",
+               "BadMethodToItem")
+
+    @pytest.fixture
+    def bad_links_ioc(self, monkeypatch, tmp_path) -> Generator[IOC]:
+        # (not an empty string, which would unset the variable on Windows)
+        monkeypatch.setenv("BAD_LINKS", " ")
+        ioc = make_test_ioc(monkeypatch, tmp_path)
+        try:
+            with OpcuaTestServer(), ioc:
+                assert wait_for_value("LastPVLiveCheck", 42, timeout=20.0), "IOC not ready"
+                assert caget("BadItemToItem.NAME") == "BadItemToItem", "test records not loaded"
+                yield ioc
+        finally:
+            print("=== IOC output:")
+            print(ioc.output)
+
+    def test_errors_reported(self, bad_links_ioc) -> None:
+        for name in ("BadItemToItem", "BadItemToItemElement"):
+            bad_links_ioc.wait_for_output(
+                f"{name} Error in init_record : invalid link to record 'GoodItem': "
+                "opcuaItem records must be linked to a subscription or session")
+        bad_links_ioc.wait_for_output(
+            "BadMethodToItem Error in init_record : invalid link to record 'GoodItem': "
+            "opcuaMethod records must be linked to a subscription or session")
+        bad_links_ioc.wait_for_output(
+            "BadItemUnknown Error in init_record : unknown subscription/session 'NoSuchRecord'")
+
+    def test_process(self, bad_links_ioc) -> None:
+        for name in self.RECORDS:
+            caput(f"{name}.PROC", 1, wait=True, timeout=2)
+            assert caget("LastPVLiveCheck") == 42, f"IOC died processing {name}"
+
+    @pytest.mark.parametrize("field", ["READ", "WRITE", "WOC"])
+    def test_put_special_field(self, bad_links_ioc, field) -> None:
+        for name in self.RECORDS:
+            if name != "BadMethodToItem":  # has none of these fields
+                caput(f"{name}.{field}", 1, wait=True, timeout=2)
+                assert caget("LastPVLiveCheck") == 42, f"IOC died writing {name}.{field}"
+
+    def test_linked_item_works(self, bad_links_ioc) -> None:
+        """The records linked correctly to the same item are not affected."""
+        first = caget("GoodItemElement")
+        assert wait_for_change("GoodItemElement", first, timeout=5.0) != first
+
+
 class TestBrowsePath:
     @pytest.mark.parametrize(
         "pv_name,expected_val",

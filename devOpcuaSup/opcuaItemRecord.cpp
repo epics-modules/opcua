@@ -87,16 +87,18 @@ process (dbCommon *pdbc)
 {
     auto prec  = reinterpret_cast<opcuaItemRecord *>(pdbc);
     auto pdset = reinterpret_cast<struct dset6<opcuaItemRecord> *>(prec->dset);
-    auto preason = &(reinterpret_cast<RecordConnector *>(prec->dpvt)->reason);
 
     int pact = prec->pact;
     long status = 0;
 
-    if( (pdset == nullptr) || (pdset->readwrite == nullptr) ) {
+    // no dpvt: record initialization failed (e.g., invalid link)
+    if (!prec->dpvt || (pdset == nullptr) || (pdset->readwrite == nullptr)) {
         prec->pact = true;
         recGblRecordError(S_dev_missingSup, static_cast<void *>(prec), "readwrite");
         return S_dev_missingSup;
     }
+
+    auto preason = &(reinterpret_cast<RecordConnector *>(prec->dpvt)->reason);
 
     status = readwrite(prec);
     *preason = ProcessReason::none;
@@ -124,6 +126,8 @@ special (DBADDR *paddr, int after)
     if (paddr->special == SPC_MOD) {
         int fieldIndex = dbGetFieldIndex(paddr);
         auto pcon = reinterpret_cast<RecordConnector *>(paddr->precord->dpvt);
+        if (!pcon) // record initialization failed (e.g., invalid link)
+            return S_dev_missingSup;
         if (fieldIndex == opcuaItemRecordWRITE) {
             pcon->reason = ProcessReason::writeRequest;
         } else if (fieldIndex == opcuaItemRecordREAD) {

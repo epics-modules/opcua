@@ -357,15 +357,20 @@ parseLink (dbCommon *prec, const DBEntry &ent)
     } else if (Session::find(name)) {
         pinfo->session = name;
     } else if (name != "") {
+        // opcuaItem and opcuaMethod records can only be linked to a subscription or session
+        const bool needsSession = pinfo->isItemRecord || pinfo->isMethodRecord;
         DBENTRY entry;
         dbInitEntry(pdbbase, &entry);
         if (dbFindRecord(&entry, name.c_str())) {
             dbFinishEntry(&entry);
-            throw std::runtime_error(SB() << "unknown subscription/session/opcuaItemRecord '" << name << "'");
+            throw std::runtime_error(SB() << "unknown subscription/session"
+                                     << (needsSession ? "" : "/opcuaItemRecord") << " '" << name << "'");
         }
-        if (pinfo->isMethodRecord) {
+        if (needsSession) {
             dbFinishEntry(&entry);
-            throw std::runtime_error(SB() << "unknown subscription/session '" << name << "'");
+            throw std::runtime_error(SB() << "invalid link to record '" << name << "': "
+                                     << (pinfo->isItemRecord ? "opcuaItem" : "opcuaMethod")
+                                     << " records must be linked to a subscription or session");
         }
         if (dbFindField(&entry, "RTYP")
                 || (strcmp(dbGetString(&entry), "opcuaItem")

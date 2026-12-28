@@ -28,5 +28,7 @@ dbLoadRecords("end2endTest/ioc/test.db", "OPCSUB=$(SUBSCRIPT),NS=$(OPCNAMESPACE)
 $(NO_INT64=)dbLoadRecords("end2endTest/ioc/test_int64.db", "OPCSUB=$(SUBSCRIPT),NS=$(OPCNAMESPACE)")
 # Method call tests
 dbLoadRecords("end2endTest/ioc/test_methods.db", "SESS=$(SESSION),NS=$(OPCNAMESPACE)")
+# Records with invalid links (only loaded for the tests that set BAD_LINKS=" ")
+$(BAD_LINKS=#)dbLoadRecords("end2endTest/ioc/test_bad_links.db", "OPCSUB=$(SUBSCRIPT),NS=$(OPCNAMESPACE)")
 
 iocInit()

@@ -124,6 +124,9 @@ record(opcuaItem, "$(P)FOO:OPCUA-ITEM") {
   while multiple elements of the structure are written in a transactional fashion,
   e.g., when restoring a snapshot or loading a configuration.
 
+An `opcuaItem` record must be linked to a session or subscription.
+It cannot be linked to (an element of) another `opcuaItem` record.
+
 ## Linking Element Records to `opcuaItem`
 
 Individual elements within the structured item
