@@ -9,6 +9,7 @@ import threading
 import time
 import re
 from collections.abc import Generator
+from datetime import UTC, datetime
 from pathlib import Path
 from time import sleep, monotonic
 
@@ -843,6 +844,37 @@ class TestVariable:
         # (it may complete after the monitored items are established)
         assert wait_for_server_value(server, f"ns={server.idx};s=Sim.VarCheckInt16WriteBini", 7,
                                      timeout=5.0)
+
+class TestStringConversion:
+    """Values of other types read by string records."""
+
+    @pytest.fixture(params=["UTC0", "XST-3"], ids=["utc", "utc+3"])
+    def time_zone(self, request, monkeypatch) -> str:
+        """Time zone of the IOC (must be set up before the IOC is started)."""
+        monkeypatch.setenv("TZ", request.param)
+        return request.param
+
+    def test_date_time(self, time_zone, test_inst) -> None:
+        # The format depends on the client library, the time must be correct:
+        # UTC (marked with Z) or local time with the offset to UTC
+        value = caget("VarCheckDateTimeString")
+        if value.endswith("Z"):
+            assert value == "2020-01-01T12:34:56.789Z"
+        else:
+            match = re.fullmatch(r"(\S+ \S+) \(UTC([+-]\d{4})\)", value)
+            assert match, f"unexpected format: {value}"
+            result = datetime.strptime(f"{match[1]} {match[2]}", "%Y-%m-%d %H:%M:%S.%f %z")
+            assert result == datetime(2020, 1, 1, 12, 34, 56, 789000, tzinfo=UTC)
+
+    def test_guid(self, test_inst) -> None:
+        # (UA SDK adds braces)
+        assert caget("VarCheckGuidString").lower().strip("{}") == "00000001-0002-0003-0405-060708090a0b"
+
+    def test_node_id(self, test_inst) -> None:
+        # UA SDK only shows the identifier
+        prefix = "ns=2;s=" if client_library() == "OPEN62541" else ""
+        assert caget("VarCheckNodeIdString") == f'{prefix}"DB"."var"'
+
 
 class TestNegative:
     def test_bad_var_name(self, test_inst) -> None:

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import threading
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -597,6 +598,27 @@ class OpcuaTestServer(Server):
                 "Sim.TestVarEUInformation",
                 sim,
                 ua.Variant(eu, ua.VariantType.ExtensionObject),
+                False,
+                False,
+            ),
+            (
+                "Sim.TestVarDateTime",
+                sim,
+                ua.Variant(datetime(2020, 1, 1, 12, 34, 56, 789000, tzinfo=UTC), ua.VariantType.DateTime),
+                False,
+                False,
+            ),
+            (
+                "Sim.TestVarGuid",
+                sim,
+                ua.Variant(uuid.UUID("00000001-0002-0003-0405-060708090a0b"), ua.VariantType.Guid),
+                False,
+                False,
+            ),
+            (
+                "Sim.TestVarNodeId",
+                sim,
+                ua.Variant(ua.NodeId('"DB"."var"', self.idx), ua.VariantType.NodeId),
                 False,
                 False,
             ),

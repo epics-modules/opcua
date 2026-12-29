@@ -864,7 +864,7 @@ private:
                     if (ret == 1) {
                         UA_String datastring = UA_STRING_NULL;
                         if (data.type)
-                            UA_print(data.data, data.type, &datastring);
+                            printValue(data.data, data.type, &datastring);
                         errlogPrintf("%s : incoming data (%s %.*s) out-of-bounds for %s\n",
                                      prec->name,
                                      variantTypeString(data),
