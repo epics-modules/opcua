@@ -38,6 +38,8 @@ and a large number of fixes, many of them in the OPC UA security area.
   in future releases.
 - open62541: support for the v1.4 and v1.5 release series
   (v1.2 and v1.3 are still supported).
+  With v1.4 and newer, string records show OPC UA times in UTC
+  (e.g., `2026-12-29T16:12:42.507Z`) instead of local time.
 - New end-to-end test suite
   (Python/pytest, with a test server based on `asyncua` < 3):
   connection handling, reading and writing of all supported data types,

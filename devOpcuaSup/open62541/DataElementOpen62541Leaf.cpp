@@ -482,15 +482,6 @@ DataElementOpen62541Leaf::readScalar (char *value, const epicsUInt32 len,
                     datastring = nullptr;
                     break;
                 }
-                case UA_DATATYPEKIND_DATETIME:
-                {
-                    // UA_print does not correct printed time for time zone
-                    UA_Int64 tOffset = UA_DateTime_localTimeUtcOffset();
-                    UA_DateTime dt = *static_cast<UA_DateTime*>(payload);
-                    dt += tOffset;
-                    UA_print(&dt, type, &buffer);
-                    break;
-                }
                 case UA_DATATYPEKIND_BYTE:
                 case UA_DATATYPEKIND_SBYTE:
                 {
@@ -514,7 +505,7 @@ DataElementOpen62541Leaf::readScalar (char *value, const epicsUInt32 len,
                 }
                 default:
                     if (type)
-                        UA_print(payload, type, &buffer);
+                        printValue(payload, type, &buffer);
                 };
                 if (datastring) {
                     if (n > datastring->length)

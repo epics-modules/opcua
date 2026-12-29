@@ -124,6 +124,19 @@ inline std::ostream& operator << (std::ostream& os, const UA_QualifiedName& ua_q
     return os << '"' << ua_qualifiedName.name << '"';
 }
 
+/**
+ * @brief Print a value as human readable string.
+ *
+ * Wrapper for UA_print() with the same output format for all versions of
+ * open62541, i.e. local time for DateTime values before v1.4, and
+ * no quotes around single values (e.g. DateTime, Guid, NodeId) since v1.4.
+ *
+ * @param data  pointer to the value
+ * @param type  data type of the value
+ * @param[out] output  resulting string (to be cleared by the caller)
+ */
+void printValue(const void *data, const UA_DataType *type, UA_String *output);
+
 std::ostream& operator << (std::ostream& os, const UA_NodeId& ua_nodeId);
 
 std::ostream& operator << (std::ostream& os, const UA_Variant &ua_variant);

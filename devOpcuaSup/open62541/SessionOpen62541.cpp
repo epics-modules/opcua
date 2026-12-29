@@ -194,6 +194,35 @@ operator << (std::ostream& os, const UA_NodeId& ua_nodeId)
     return os;
 }
 
+void
+printValue (const void *data, const UA_DataType *type, UA_String *output)
+{
+#if UA_OPEN62541_VER_MAJOR * 100 + UA_OPEN62541_VER_MINOR < 104
+    if (type->typeKind == UA_DATATYPEKIND_DATETIME) {
+        // UA_print shows the offset of the time zone, but does not correct the time
+        UA_DateTime dt = *static_cast<const UA_DateTime *>(data) + UA_DateTime_localTimeUtcOffset();
+        UA_print(&dt, type, output);
+        return;
+    }
+    UA_print(data, type, output);
+#else
+    // Since v1.4, UA_print uses a JSON format: times are in UTC, and single
+    // values that are not numbers are quoted (with quotes inside escaped)
+    if (UA_STATUS_IS_BAD(UA_print(data, type, output)))
+        return;
+    char *s = reinterpret_cast<char *>(output->data);
+    if (output->length < 2 || s[0] != '"' || s[output->length - 1] != '"')
+        return;
+    size_t n = 0;
+    for (size_t i = 1; i < output->length - 1; i++) {
+        if (s[i] == '\\' && i + 1 < output->length - 1 && (s[i + 1] == '"' || s[i + 1] == '\\'))
+            i++;
+        s[n++] = s[i];
+    }
+    output->length = n;
+#endif
+}
+
 std::ostream&
 operator << (std::ostream& os, const UA_Variant &ua_variant)
 {
@@ -201,15 +230,7 @@ operator << (std::ostream& os, const UA_Variant &ua_variant)
     if (ua_variant.type == nullptr) return os << "NO_TYPE";
     UA_String s = UA_STRING_NULL;
     if (UA_Variant_isScalar(&ua_variant)) {
-        if (ua_variant.type->typeKind == UA_DATATYPEKIND_DATETIME) {
-            // UA_print does not correct printed time for time zone
-            UA_Int64 tOffset = UA_DateTime_localTimeUtcOffset();
-            UA_DateTime dt = *static_cast<UA_DateTime*>(ua_variant.data);
-            dt += tOffset;
-            UA_print(&dt, ua_variant.type, &s);
-        } else {
-            UA_print(ua_variant.data, ua_variant.type, &s);
-        }
+        printValue(ua_variant.data, ua_variant.type, &s);
         os << s << " (";
         switch (ua_variant.type->typeKind) {
             case UA_DATATYPEKIND_ENUM:
@@ -224,7 +245,7 @@ operator << (std::ostream& os, const UA_Variant &ua_variant)
         os << s << '{';
         char* data = static_cast<char*>(ua_variant.data);
         for (size_t i = 0; i < ua_variant.arrayLength; i++) {
-            UA_print(data, ua_variant.type, &s);
+            printValue(data, ua_variant.type, &s);
             data += ua_variant.type->memSize;
             if (i) os << ", ";
             os << s;

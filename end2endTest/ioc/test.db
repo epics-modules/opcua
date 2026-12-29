@@ -135,6 +135,24 @@ record(stringin, "VarCheckString") {
     field(SCAN, "I/O Intr")
 }
 
+record(stringin, "VarCheckDateTimeString") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestVarDateTime")
+    field(SCAN, "I/O Intr")
+}
+
+record(stringin, "VarCheckGuidString") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestVarGuid")
+    field(SCAN, "I/O Intr")
+}
+
+record(stringin, "VarCheckNodeIdString") {
+    field(DTYP, "OPCUA")
+    field( INP, "@$(OPCSUB) ns=$(NS);s=Sim.TestVarNodeId")
+    field(SCAN, "I/O Intr")
+}
+
 record(stringout, "VarCheckStringOut") {
     field(DTYP, "OPCUA")
     field( OUT, "@$(OPCSUB) ns=$(NS);s=Sim.TestVarString")
