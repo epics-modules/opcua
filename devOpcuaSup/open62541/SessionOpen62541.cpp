@@ -655,8 +655,14 @@ SessionOpen62541::connect (bool manual)
 
     // Do a proper disconnection before attempting to reconnect
     // (without holding clientlock: this waits for the worker thread, which needs it)
-    if (client)
+    if (client) {
         disconnect();
+    } else if (workerThread) {
+        // The worker thread disconnected after an error and exits by itself
+        workerThread->exitWait();
+        delete workerThread;
+        workerThread = nullptr;
+    }
 
     // The client is not thread safe: all accesses must hold clientlock.
     // This includes the state callback (connectionStatusChanged()) that
@@ -2120,7 +2126,22 @@ SessionOpen62541::run ()
         std::cerr << "Session " << name
                   << " worker thread error: status:" << UA_StatusCode_name(status)
                   << std::endl;
+
+    // The connection failed, e.g. the server reported an error. The state
+    // callback ignores state changes with a bad status, so the loss of an
+    // established session has to be handled here.
+    if (isConnected()) {
+        errlogPrintf("OPC UA session %s: disconnected (%s)\n", name.c_str(), UA_StatusCode_name(status));
+        // The connection is gone: don't try to delete the subscriptions
+        sessionState = UA_SESSIONSTATE_CLOSED;
+        registeredItemsNo = 0;
+        // Never after a manual disconnect (opcuaDisconnect)
+        if (!autoConnectSuspended)
+            reconnectAfterLoss = true;
+    }
     disconnect();
+    if (retryConnect())
+        autoConnector.start();
 }
 
 #ifdef HAS_XMLPARSER

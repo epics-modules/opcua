@@ -2,6 +2,7 @@ import contextlib
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -306,6 +307,53 @@ class TestReadLimit:
         assert server.exception is None
 
 
+class TestChannelError:
+    """The server reports an error for an established connection.
+
+    E.g., it does not accept the security token of the client anymore.
+    """
+
+    BAD_SECURE_CHANNEL_TOKEN_UNKNOWN = 0x80870000
+
+    @pytest.mark.parametrize("disconnect", [False, True],
+                             ids=["reconnects", "stays-disconnected"])
+    def test_error_message(self, monkeypatch, tmp_path, disconnect) -> None:
+        proxy_port, server_port = 4843, 4844
+        ioc = make_test_ioc(monkeypatch, tmp_path)
+        monkeypatch.setenv("OPCUA_TEST_PORT", str(proxy_port))
+        proxy = HoldingProxy(proxy_port, server_port)
+        proxy.release()
+        try:
+            with OpcuaTestServer(endpoint=f"opc.tcp://0.0.0.0:{server_port}") as server, ioc:
+                assert wait_for_value("LastPVLiveCheck", 42, timeout=20.0), \
+                    "IOC not ready: no subscription update for LastPVLiveCheck"
+
+                proxy.send_error(self.BAD_SECURE_CHANNEL_TOKEN_UNKNOWN)
+                assert wait_for_value("VarCheckBool.SEVR", 3, timeout=20.0), \
+                    "connection loss not detected"
+
+                if disconnect:
+                    # A manual disconnect while waiting for the reconnect
+                    iocsh(ioc, 'opcuaDisconnect("OPC1")')
+                    assert not wait_for_value("VarCheckBool.SEVR", 0, timeout=12.0), \
+                        "session reconnected after opcuaDisconnect"
+                    iocsh(ioc, 'opcuaConnect("OPC1")')
+
+                assert wait_for_value("VarCheckBool.SEVR", 0, timeout=30.0), \
+                    "session did not reconnect"
+                prev = caget("TstRamp")
+                assert wait_for_change("TstRamp", prev, timeout=10.0) != prev, \
+                    "no subscription updates after reconnect"
+
+                ioc.exit()
+                assert not ioc.is_running()
+                assert server.exception is None
+        finally:
+            proxy.close()
+            print("=== IOC output:")
+            print(ioc.output)
+
+
 class TestManualConnection:
     """Sessions with autoconnect=n are connected by opcuaConnect (after iocInit).
 
@@ -490,10 +538,16 @@ class HoldingProxy:
         self.released = threading.Event()
         self.listener = socket.create_server(("127.0.0.1", port))
         self.sockets: list[socket.socket] = [self.listener]
+        self.client: socket.socket | None = None  # last connected client
         threading.Thread(target=self._accept, daemon=True).start()
 
     def release(self) -> None:
         self.released.set()
+
+    def send_error(self, status: int, reason: bytes = b"test") -> None:
+        """Send an OPC UA error message (OPC 10000-6, 7.1.2.5) to the client."""
+        body = struct.pack("<II", status, len(reason)) + reason
+        self.client.sendall(b"ERRF" + struct.pack("<I", 8 + len(body)) + body)
 
     def close(self) -> None:
         self.released.set()
@@ -511,6 +565,7 @@ class HoldingProxy:
             except OSError:
                 return
             self.sockets.append(client)
+            self.client = client
             self.accepted.set()
             threading.Thread(target=self._forward, args=(client,), daemon=True).start()
 
