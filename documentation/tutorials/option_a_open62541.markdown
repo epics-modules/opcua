@@ -85,7 +85,8 @@ Use their GitHub Release Page instead.
 
 ### Using the Linux Install Script
 
-You can use the `devOpcuaSup/open62541/install_open62541.sh` script in the source to automate the build of the open62541 library.
+You can use the script `devOpcuaSup/open62541/install_open62541.sh`
+to automate the build of the open62541 library.
 The script will:
 
 1. Download the `open62541` source code
@@ -97,11 +98,12 @@ The script will:
    (an existing file is saved as `CONFIG_SITE.local.bak`;
    earlier backups are kept)
 
-**Please note**: This requires `curl`, `cmake` and the `openssl-devel`/`libssl-dev` library to be present.
+**Please note**: This requires `curl`, `cmake`
+and the `openssl-devel`/`libssl-dev` library to be present.
 For support of structures also `libxml2-devel` / `libxml2-dev` is required;
 if it is not found, the script configures the module without structure support.
 
-### Manual Installation
+### Manual Installation on Linux
 
 * Unpack the open62541 distribution.
   Create a build directory on the top level and `cd` into it.
@@ -245,7 +247,8 @@ under Windows.
 
 #### Using the Windows Install Script
 
-You can use the `devOpcuaSup/open62541/install_open62541.ps1` script in the source to automate the build of the open62541 library.
+You can use the script `devOpcuaSup/open62541/install_open62541.ps1`
+to automate the build of the open62541 library.
 The script will:
 
 1. Download the `open62541` source code
@@ -272,7 +275,7 @@ Options:
 You may have to allow running local scripts, e.g. by using
 `powershell -ExecutionPolicy Bypass -File .\install_open62541.ps1`.
 
-#### Manual Installation
+#### Manual Installation with MSVC
 
 * Unpack the open62541 distribution.
   Create a build directory on the top level and `cd` into it.
