@@ -329,13 +329,19 @@ class TestChannelError:
                 assert wait_for_value("LastPVLiveCheck", 42, timeout=20.0), \
                     "IOC not ready: no subscription update for LastPVLiveCheck"
 
+                # The client may reconnect at once: don't rely on seeing the
+                # INVALID severity in between
                 proxy.send_error(self.BAD_SECURE_CHANNEL_TOKEN_UNKNOWN)
-                assert wait_for_value("VarCheckBool.SEVR", 3, timeout=20.0), \
-                    "connection loss not detected"
+                deadline = monotonic() + 20.0
+                while "OPC UA session OPC1: disconnected" not in ioc.output:
+                    assert monotonic() < deadline, "connection loss not detected"
+                    sleep(0.1)
 
                 if disconnect:
                     # A manual disconnect while waiting for the reconnect
+                    # (or right after it: let a reconnect in progress finish)
                     iocsh(ioc, 'opcuaDisconnect("OPC1")')
+                    sleep(3.0)
                     assert not wait_for_value("VarCheckBool.SEVR", 0, timeout=12.0), \
                         "session reconnected after opcuaDisconnect"
                     iocsh(ioc, 'opcuaConnect("OPC1")')
