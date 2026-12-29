@@ -273,6 +273,9 @@ Options:
   installations. If both are given, support for structures is enabled
   and their paths are added to `CONFIG_SITE.local`;
   otherwise the module is configured without structure support.
+  The module links against `libxml2.lib` and `libiconv.lib`.
+  vcpkg names the iconv library `iconv.lib`:
+  provide a copy named `libiconv.lib` in the same directory.
 
 You may have to allow running local scripts, e.g. by using
 `powershell -ExecutionPolicy Bypass -File .\install_open62541.ps1`.
