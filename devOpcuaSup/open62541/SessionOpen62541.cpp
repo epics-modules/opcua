@@ -3136,6 +3136,10 @@ SessionOpen62541::connectionStatusChanged (
                       << sessionState << " to "
                       << newSessionState
                       << std::endl;
+        // The session may be lost before the channel is closed (e.g. when
+        // sending fails): also reconnect in that case, see above.
+        if (sessionState == UA_SESSIONSTATE_ACTIVATED && !autoConnectSuspended)
+            reconnectAfterLoss = true;
 // TODO: What to do for each sessionState change?
         switch (newSessionState) {
 
