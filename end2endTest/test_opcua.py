@@ -410,6 +410,50 @@ class TestManualConnection:
                     assert not ioc.is_running()
                     assert server.exception is None
 
+    def test_reconnect_after_reset_while_sending(self, manual_ioc, monkeypatch) -> None:
+        """The connection is reset while the client is sending requests.
+
+        Depending on whether sending or receiving fails first, the client
+        library reports the loss of the session before or after the loss of
+        the secure channel.
+        """
+        if client_library() != "OPEN62541":
+            # The session reconnects, but UaSession::disconnect() may then wait
+            # forever for the requests that were lost, so that the IOC hangs at exit
+            pytest.skip("UA SDK: IOC may hang at exit after losing requests")
+        proxy_port, server_port = 4843, 4844
+        ioc = manual_ioc
+        monkeypatch.setenv("OPCUA_TEST_PORT", str(proxy_port))
+        proxy = HoldingProxy(proxy_port, server_port)
+        proxy.release()
+        try:
+            with OpcuaTestServer(endpoint=f"opc.tcp://0.0.0.0:{server_port}") as server, ioc:
+                self.manual_connect(ioc)
+                assert wait_for_value("LastPVLiveCheck", 42, timeout=20.0), \
+                    "manual connect failed: no subscription update for LastPVLiveCheck"
+
+                connected = "OPC UA session OPC1: connected as"
+                for n in range(5):
+                    previous = ioc.output.count(connected)
+                    for i in range(100):
+                        caput("VarCheckInt32Out", i)
+                        if i == 50:
+                            proxy.reset_connection()
+                    # The client may reconnect at once: don't rely on seeing
+                    # the INVALID severity in between
+                    deadline = monotonic() + 30.0
+                    while ioc.output.count(connected) == previous:
+                        assert monotonic() < deadline, \
+                            f"session did not reconnect (reset {n + 1})"
+                        sleep(0.1)
+                    assert wait_for_value("VarCheckBool.SEVR", 0, timeout=20.0)
+
+                ioc.exit()
+                assert not ioc.is_running()
+                assert server.exception is None
+        finally:
+            proxy.close()
+
     def test_no_retry_after_failed_connect(self, manual_ioc) -> None:
         ioc = manual_ioc
         with ioc:
@@ -548,6 +592,14 @@ class HoldingProxy:
         """Send an OPC UA error message (OPC 10000-6, 7.1.2.5) to the client."""
         body = struct.pack("<II", status, len(reason)) + reason
         self.client.sendall(b"ERRF" + struct.pack("<I", 8 + len(body)) + body)
+
+    def reset_connection(self) -> None:
+        """Reset the connection of the client (without a regular shutdown)."""
+        client = self.client
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
+        # The socket is only closed when the thread blocked in recv() returns
+        client.shutdown(socket.SHUT_RD)
+        client.close()
 
     def close(self) -> None:
         self.released.set()

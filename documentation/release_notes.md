@@ -112,7 +112,7 @@ and a large number of fixes, many of them in the OPC UA security area.
 - open62541: with `autoconnect=n`, a session did not reconnect
   after the server had been unavailable for more than a few seconds.
   Established sessions now always reconnect after a connection loss
-  (as with UA SDK).
+  (as with UA SDK), also when sending a request was the first to fail.
 - OPC UA activity is discarded while the IOC is shutting down
   (avoids flooding the callback queues with connection loss events).
 - Crash (`epicsTimeStamp has overflow in nano-seconds field`)
