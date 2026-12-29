@@ -212,7 +212,8 @@ $BUILD_CONFIG_DIR = Join-Path $BUILD_DIR 'build'
 $CMAKE_ARGS = @(
     '-S', $BUILD_DIR,
     '-B', $BUILD_CONFIG_DIR,
-    '-DBUILD_SHARED_LIBS=OFF',
+    # DLL: the EMBED deploy mode (static library) is not supported with MSVC
+    '-DBUILD_SHARED_LIBS=ON',
     '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
     "-DCMAKE_INSTALL_PREFIX=$STAGE_DIR",
     '-DCMAKE_INSTALL_LIBDIR=lib',
@@ -263,8 +264,9 @@ Remove-Item -Recurse -Force $BUILD_DIR
 # Create config file
 $configLines = @(
     'OPEN62541 = $(TOP)/devOpcuaSup/open62541/lib-open62541',
-    'OPEN62541_DEPLOY_MODE = EMBED',
+    'OPEN62541_DEPLOY_MODE = INSTALL',
     'OPEN62541_LIB_DIR = $(OPEN62541)/lib',
+    'OPEN62541_SHRLIB_DIR = $(OPEN62541)/bin',
     'OPEN62541_USE_CRYPTO = YES'
 )
 if ($UseXmlParser) {

@@ -29,6 +29,10 @@ ifeq ($(OPEN62541_DEPLOY_MODE),EMBED)
 
 ifeq ($(LIBRARY_IOC),opcua)
 USR_LDFLAGS += -L$(OPEN62541_LIB_DIR)
+# MinGW: Windows library used by the static open62541 library (v1.5 and newer)
+ifneq ($(filter -D_MINGW,$(OP_SYS_CPPFLAGS)),)
+USR_SYS_LIBS += iphlpapi
+endif
 SHRLIB_LDLIBS = $(STATIC_LDFLAGS_YES) \
     $(addprefix -l, $(OPEN62541_LIBS)) \
     $(STATIC_LDLIBS_YES) \
