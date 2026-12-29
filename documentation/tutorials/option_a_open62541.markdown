@@ -254,8 +254,10 @@ The script will:
 1. Download the `open62541` source code
    (the version can be given as argument, e.g. `.\install_open62541.ps1 1.4.16`;
    without argument, a default version is used)
-2. Build `open62541` as a static library with security support
+2. Build `open62541` as a DLL with security support
    and install it into `devOpcuaSup/open62541/lib-open62541`
+   (the module is configured to install a copy of the DLL, see
+   [deployment modes](../reference/deployment_modes.md))
 3. Create the corresponding `configure/CONFIG_SITE.local` configuration
    (an existing file is saved as `CONFIG_SITE.local.bak`;
    earlier backups are kept)
