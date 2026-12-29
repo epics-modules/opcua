@@ -94,7 +94,8 @@ The script will:
 2. Build `open62541` as a static library with security support
    and install it into `devOpcuaSup/open62541/lib-open62541`
 3. Create the corresponding `configure/CONFIG_SITE.local` configuration
-   (an existing file is saved as `CONFIG_SITE.local.bak`)
+   (an existing file is saved as `CONFIG_SITE.local.bak`;
+   earlier backups are kept)
 
 **Please note**: This requires `curl`, `cmake` and the `openssl-devel`/`libssl-dev` library to be present.
 For support of structures also `libxml2-devel` / `libxml2-dev` is required;
@@ -253,7 +254,8 @@ The script will:
 2. Build `open62541` as a static library with security support
    and install it into `devOpcuaSup/open62541/lib-open62541`
 3. Create the corresponding `configure/CONFIG_SITE.local` configuration
-   (an existing file is saved as `CONFIG_SITE.local.bak`)
+   (an existing file is saved as `CONFIG_SITE.local.bak`;
+   earlier backups are kept)
 
 Options:
 

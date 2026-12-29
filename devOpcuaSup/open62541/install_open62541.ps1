@@ -278,8 +278,15 @@ if ($UseXmlParser) {
 }
 
 if (Test-Path $CONFIG_SITE_LOCAL) {
-    Copy-Item -Path $CONFIG_SITE_LOCAL -Destination "$CONFIG_SITE_LOCAL.bak" -Force
-    Write-Host "Existing $CONFIG_SITE_LOCAL saved as CONFIG_SITE.local.bak"
+    # Never overwrite an earlier backup (it may be the user's original file)
+    $BACKUP = "$CONFIG_SITE_LOCAL.bak"
+    $n = 1
+    while (Test-Path $BACKUP) {
+        $n++
+        $BACKUP = "$CONFIG_SITE_LOCAL.bak$n"
+    }
+    Copy-Item -Path $CONFIG_SITE_LOCAL -Destination $BACKUP
+    Write-Host "Existing $CONFIG_SITE_LOCAL saved as $(Split-Path -Leaf $BACKUP)"
 }
 Write-Host "Writing configuration to $CONFIG_SITE_LOCAL..."
 $configLines | Out-File -FilePath $CONFIG_SITE_LOCAL -Encoding ASCII -Force
