@@ -73,6 +73,10 @@ and a large number of fixes, many of them in the OPC UA security area.
 - open62541: building with the XML parser (libxml2) is now controlled
   by `OPEN62541_USE_XMLPARSER` (default `YES`).
   Without it, server-defined structures and enumerations are not supported.
+- open62541: install scripts for Linux and MSYS2 (`install_open62541.sh`)
+  and Windows (`install_open62541.ps1`) in `devOpcuaSup/open62541`
+  download, build and install the client library
+  and create a matching `CONFIG_SITE.local` (#184, #187).
 - New Sphinx-based documentation at
   <https://epics-modules.github.io/opcua>,
   including a reference for the shared library deployment modes.

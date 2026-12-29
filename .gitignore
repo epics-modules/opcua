@@ -8,7 +8,7 @@
 /include/
 /templates/
 /configure/*.local
-/configure/*.local.bak
+/configure/*.local.bak*
 /documentation/build/
 envPaths
 

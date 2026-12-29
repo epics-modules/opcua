@@ -70,8 +70,15 @@ rm -rf "$LIB_DIR"
 mv "$STAGE_DIR" "$LIB_DIR"
 
 if [ -e "$CONFIG_SITE_LOCAL" ]; then
-    cp "$CONFIG_SITE_LOCAL" "$CONFIG_SITE_LOCAL.bak"
-    echo "Existing $CONFIG_SITE_LOCAL saved as CONFIG_SITE.local.bak"
+    # Never overwrite an earlier backup (it may be the user's original file)
+    BACKUP="$CONFIG_SITE_LOCAL.bak"
+    n=1
+    while [ -e "$BACKUP" ]; do
+        n=$((n + 1))
+        BACKUP="$CONFIG_SITE_LOCAL.bak$n"
+    done
+    cp "$CONFIG_SITE_LOCAL" "$BACKUP"
+    echo "Existing $CONFIG_SITE_LOCAL saved as $(basename "$BACKUP")"
 fi
 echo "Writing configuration to $CONFIG_SITE_LOCAL..."
 cat <<EOL > "$CONFIG_SITE_LOCAL"
