@@ -185,7 +185,8 @@ session=OPC1 options:
     (client will split larger requests into multiple batches)
 * - `read-nodes-max`
   - Maximum number of nodes per read service call\
-    (client will split larger read requests into multiple batches)
+    (client will split larger read requests into multiple batches;\
+    each item uses two nodes, as its type and value are read)
 * - `read-timeout-min`
   - Timeout (holdoff period) after read service call [ms]\
     (used for minimal one node request if read-timeout-max is set)

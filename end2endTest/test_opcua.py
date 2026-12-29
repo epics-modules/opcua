@@ -271,6 +271,41 @@ class TestConnection:
             print(ioc.output)
 
 
+class TestReadLimit:
+    """Read requests must not exceed the server's limit of nodes per request."""
+
+    @pytest.mark.parametrize(("limit", "announce"), [
+        pytest.param(10, True, id="server-limit"),
+        pytest.param(10, False, id="option"),
+        pytest.param(5, False, id="option-odd"),
+        pytest.param(1, False, id="option-one"),
+    ])
+    def test_nodes_per_read(self, test_inst, limit, announce) -> None:
+        server, ioc = test_inst
+        if announce and client_library() != "OPEN62541":
+            pytest.skip("the limit is only read from the server with open62541")
+
+        iocsh(ioc, 'opcuaDisconnect("OPC1")')
+        assert wait_for_value("VarCheckBool.SEVR", 3, timeout=20.0)  # INVALID
+        sizes = server.limit_nodes_per_read(limit, announce)
+        if not announce:
+            iocsh(ioc, f'opcuaOptions("OPC1", "read-nodes-max={limit}")')
+        iocsh(ioc, 'opcuaConnect("OPC1")')
+
+        assert wait_for_value("VarCheckBool.SEVR", 0, timeout=20.0), \
+            f"reading failed (nodes per request: {sizes})"
+        assert wait_for_value("VarCheckInt32.SEVR", 0, timeout=20.0)
+        prev = caget("TstRamp")
+        assert wait_for_change("TstRamp", prev, timeout=10.0) != prev
+        assert max(sizes) <= limit
+        # The limit is used (type and value are read for each item)
+        assert max(sizes) == (limit if limit == 1 else limit // 2 * 2)
+
+        ioc.exit()
+        assert not ioc.is_running()
+        assert server.exception is None
+
+
 class TestManualConnection:
     """Sessions with autoconnect=n are connected by opcuaConnect (after iocInit).
 

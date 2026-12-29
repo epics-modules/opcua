@@ -102,6 +102,9 @@ and a large number of fixes, many of them in the OPC UA security area.
 - `opcuaDisconnect` suspends automatic connection attempts
   until the next `opcuaConnect`
   (open62541 reconnected after a few seconds when `autoconnect=y`).
+- Read requests contained up to twice as many nodes as allowed
+  by the server's limit (open62541) or the `nodes-max` and `read-nodes-max`
+  options, as the type and the value are read for each item (#225).
 - UA SDK: a failed manual connect of a session with `autoconnect=n`
   was retried in the background by the SDK.
 - open62541: with `autoconnect=n`, a session did not reconnect
