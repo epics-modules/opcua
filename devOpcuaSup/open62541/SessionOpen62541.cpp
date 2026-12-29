@@ -587,7 +587,7 @@ SessionOpen62541::setOption (const std::string &name, const std::string &value)
     } else {
         max = MaxNodesPerRead + readNodesMax;
     }
-    if (updateReadBatcher) reader.setParams(max, readTimeoutMin, readTimeoutMax);
+    if (updateReadBatcher) reader.setParams(readItemsMax(max), readTimeoutMin, readTimeoutMax);
 
     if (MaxNodesPerWrite > 0 && writeNodesMax > 0) {
         max = std::min<unsigned int>(MaxNodesPerWrite, writeNodesMax);
@@ -935,18 +935,21 @@ SessionOpen62541::processRequests (std::vector<std::shared_ptr<ReadRequest>> &ba
     std::unique_ptr<std::vector<ItemOpen62541 *>> itemsToRead(new std::vector<ItemOpen62541 *>);
     UA_UInt32 id = getTransactionId();
     UA_ReadRequest request;
+    const bool readTypes = readNodesPerItem > 1;
 
     UA_ReadRequest_init(&request);
     request.maxAge = 0;
     request.timestampsToReturn = UA_TIMESTAMPSTORETURN_BOTH;
     request.nodesToRead = static_cast<UA_ReadValueId*>(
-        UA_Array_new(batch.size() * no_of_properties_read, &UA_TYPES[UA_TYPES_READVALUEID]));
+        UA_Array_new(batch.size() * (readTypes ? 2 : 1), &UA_TYPES[UA_TYPES_READVALUEID]));
 
     UA_UInt32 i = 0;
     for (auto c : batch) {
-        UA_NodeId_copy(&c->item->getNodeId(), &request.nodesToRead[i].nodeId);
-        request.nodesToRead[i].attributeId = UA_ATTRIBUTEID_DATATYPE;
-        i++;
+        if (readTypes) {
+            UA_NodeId_copy(&c->item->getNodeId(), &request.nodesToRead[i].nodeId);
+            request.nodesToRead[i].attributeId = UA_ATTRIBUTEID_DATATYPE;
+            i++;
+        }
         UA_NodeId_copy(&c->item->getNodeId(), &request.nodesToRead[i].nodeId);
         request.nodesToRead[i].attributeId = UA_ATTRIBUTEID_VALUE;
         itemsToRead->push_back(c->item);
@@ -3164,7 +3167,10 @@ SessionOpen62541::readComplete (UA_UInt32 transactionId,
                       << " (transaction id " << transactionId
                       << "; data for " << response->resultsSize << " items)"
                       << std::endl;
-        if ((*it->second).size() * no_of_properties_read != response->resultsSize)
+        // The request contains one (value) or two (type and value) nodes per item
+        const size_t noOfItems = (*it->second).size();
+        const bool hasTypes = response->resultsSize >= 2 * noOfItems;
+        if (response->resultsSize != (hasTypes ? 2 : 1) * noOfItems)
             errlogPrintf("OPC UA session %s: (readComplete) received a callback "
                          "with %llu values for a request containing %llu items\n",
                          name.c_str(),
@@ -3176,10 +3182,12 @@ SessionOpen62541::readComplete (UA_UInt32 transactionId,
                 item->setIncomingEvent(ProcessReason::readFailure);
             } else {
                 const UA_DataType* type = nullptr;
-                if (!UA_STATUS_IS_BAD(response->results[i].status)) {
-                    type = UA_Client_findDataType(client, static_cast<UA_NodeId *>(response->results[i].value.data));
+                if (hasTypes) {
+                    if (!UA_STATUS_IS_BAD(response->results[i].status)) {
+                        type = UA_Client_findDataType(client, static_cast<UA_NodeId *>(response->results[i].value.data));
+                    }
+                    i++;
                 }
-                i++;
                 if (typeKindOf(type) == UA_DATATYPEKIND_ENUM  &&
                     typeKindOf(response->results[i].value.type) == UA_DATATYPEKIND_INT32) {
                     // Enums arrive as INT32. Tweak the type to what we find in structs for better diagnosics.
@@ -3438,8 +3446,7 @@ SessionOpen62541::initializeSession ()
         max = std::min<unsigned int>(MaxNodesPerRead, readNodesMax);
     else
         max = MaxNodesPerRead + readNodesMax;
-    if (max != readNodesMax)
-        reader.setParams(max, readTimeoutMin, readTimeoutMax);
+    reader.setParams(readItemsMax(max), readTimeoutMin, readTimeoutMax);
 
     // max nodes per write request
     status = UA_Client_readValueAttribute(client,

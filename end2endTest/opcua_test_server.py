@@ -8,6 +8,7 @@ from types import TracebackType
 from typing import Any, Self
 
 from asyncua import Server, ua
+from asyncua.common.callback import CallbackType
 from asyncua.common.type_dictionary_builder import DataTypeDictionaryBuilder
 from asyncua.common.methods import uamethod
 from asyncua.crypto.permission_rules import User, UserRole
@@ -271,6 +272,38 @@ class OpcuaTestServer(Server):
 
         fut = asyncio.run_coroutine_threadsafe(_sessions(), self.loop)
         return fut.result(timeout=10)
+
+    def limit_nodes_per_read(self, limit: int, announce: bool = True) -> list[int]:
+        """Reject client read requests for more than limit nodes.
+
+        With announce, the limit is published as MaxNodesPerRead in the server's
+        operation limits. Returns a list that collects the sizes (number of
+        nodes) of all read requests from clients.
+        Only requests for the test variables (with string identifiers) are
+        checked: the UA SDK sends requests of its own (for server capabilities
+        and type dictionaries) that do not follow the limits set in the IOC.
+        """
+        sizes: list[int] = []
+
+        async def _check(event: Any, _service: Any) -> None:
+            if not event.is_external:
+                return
+            nodes = event.request_params.NodesToRead
+            if not any(isinstance(n.NodeId.Identifier, str) for n in nodes):
+                return
+            size = len(nodes)
+            sizes.append(size)
+            if size > limit:
+                raise ua.uaerrors.BadTooManyOperations
+
+        async def _set_limit() -> None:
+            if announce:
+                node = self.get_node(ua.ObjectIds.Server_ServerCapabilities_OperationLimits_MaxNodesPerRead)
+                await node.write_value(ua.Variant(limit, ua.VariantType.UInt32))
+            self.iserver.callback_service.addListener(CallbackType.PreRead, _check)
+
+        asyncio.run_coroutine_threadsafe(_set_limit(), self.loop).result(timeout=10)
+        return sizes
 
     async def _setup_security(self) -> None:
         sec = self.security

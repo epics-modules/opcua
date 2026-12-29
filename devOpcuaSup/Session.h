@@ -310,6 +310,7 @@ protected:
         , warnConnectFailure(false)
         , autoConnectSuspended(false)
         , reconnectAfterLoss(false)
+        , readNodesPerItem(2)
     {
         char host[HOST_NAME_MAX] = {0};
         int status = gethostname(host, sizeof(host));
@@ -431,6 +432,22 @@ protected:
     bool retryConnect() const { return autoConnect || reconnectAfterLoss; }
 
     /**
+     * @brief Get the number of items per read request from the limit of nodes.
+     *
+     * Two attributes (type and value) are read for each item, and both count
+     * as nodes in the read service call. If the limit is one node per request,
+     * only the value is read.
+     *
+     * @param maxNodes  limit of nodes per read service call (0 = no limit)
+     * @return limit of items per read request (0 = no limit)
+     */
+    unsigned int readItemsMax(const unsigned int maxNodes)
+    {
+        readNodesPerItem = maxNodes == 1 ? 1 : 2;
+        return maxNodes / readNodesPerItem;
+    }
+
+    /**
      * @brief Initial connection attempt at IOC start.
      *
      * Sessions with autoconnect enabled try to connect, warning once if
@@ -522,7 +539,7 @@ protected:
     std::string securityIdentityFile;      /**< full path to file with Identity token settings */
     std::string securityUserName;          /**< user name set in Username token */
 
-    const int no_of_properties_read = 2;   /* always read type and value */
+    std::atomic<unsigned int> readNodesPerItem; /**< nodes to read per item: 2 = type and value, 1 = value */
 };
 
 

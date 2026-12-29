@@ -295,7 +295,7 @@ SessionUaSdk::setOption (const std::string &name, const std::string &value)
     } else {
         max = connectInfo.nMaxOperationsPerServiceCall + readNodesMax;
     }
-    if (updateReadBatcher) reader.setParams(max, readTimeoutMin, readTimeoutMax);
+    if (updateReadBatcher) reader.setParams(readItemsMax(max), readTimeoutMin, readTimeoutMax);
 
     if (connectInfo.nMaxOperationsPerServiceCall > 0 && writeNodesMax > 0) {
         max = std::min<unsigned int>(connectInfo.nMaxOperationsPerServiceCall, writeNodesMax);
@@ -477,12 +477,15 @@ SessionUaSdk::processRequests(std::vector<std::shared_ptr<ReadRequest>> &batch)
     ServiceSettings serviceSettings;
     OpcUa_UInt32 id = getTransactionId();
 
-    nodesToRead.create(static_cast<OpcUa_UInt32>(batch.size() * no_of_properties_read));
+    const bool readTypes = readNodesPerItem > 1;
+    nodesToRead.create(static_cast<OpcUa_UInt32>(batch.size() * (readTypes ? 2 : 1)));
     OpcUa_UInt32 i = 0;
     for (auto c : batch) {
-        c->item->getNodeId().copyTo(&nodesToRead[i].NodeId);
-        nodesToRead[i].AttributeId = OpcUa_Attributes_DataType;
-        i++;
+        if (readTypes) {
+            c->item->getNodeId().copyTo(&nodesToRead[i].NodeId);
+            nodesToRead[i].AttributeId = OpcUa_Attributes_DataType;
+            i++;
+        }
         c->item->getNodeId().copyTo(&nodesToRead[i].NodeId);
         nodesToRead[i].AttributeId = OpcUa_Attributes_Value;
         itemsToRead->push_back(c->item);
@@ -1588,7 +1591,10 @@ SessionUaSdk::readComplete (OpcUa_UInt32 transactionId,
                       << ": (readComplete) getting data for read service"
                       << " (transaction id " << transactionId
                       << "; data for " << values.length() << " items)" << std::endl;
-        if ((*it->second).size() * no_of_properties_read != values.length())
+        // The request contains one (value) or two (type and value) nodes per item
+        const size_t noOfItems = (*it->second).size();
+        const bool hasTypes = values.length() >= 2 * noOfItems;
+        if (values.length() != (hasTypes ? 2 : 1) * noOfItems)
             errlogPrintf("OPC UA session %s: (readComplete) received a callback "
                          "with %u values for a request containing %lu items\n",
                          name.c_str(), values.length(), (*it->second).size());
@@ -1598,10 +1604,12 @@ SessionUaSdk::readComplete (OpcUa_UInt32 transactionId,
                 item->setIncomingEvent(ProcessReason::readFailure);
             } else {
                 UaNodeId typeId;
-                if (OpcUa_IsGood(values[i].StatusCode)) {
-                    UaVariant(values[i].Value).toNodeId(typeId);
+                if (hasTypes) {
+                    if (OpcUa_IsGood(values[i].StatusCode)) {
+                        UaVariant(values[i].Value).toNodeId(typeId);
+                    }
+                    i++;
                 }
-                i++;
                 if (debug >= 5) {
                     std::cout << "** Session " << name.c_str()
                               << ": (readComplete) getting data for item "
