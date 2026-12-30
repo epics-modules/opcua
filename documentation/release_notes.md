@@ -2,7 +2,7 @@
 
 # Release Notes
 
-## Release 0.12.0 (unreleased - draft)
+## Release 0.12.0
 
 Support for the open62541 v1.4 and v1.5 release series,
 addressing nodes by browse path, much faster processing of large structures,
@@ -154,6 +154,16 @@ and a large number of fixes, many of them in the OPC UA security area.
 - UA SDK: `UaPlatformLayer::cleanup()` is called on exit.
 - Build fix for gcc 15.
 
+### Known Issues
+
+- UA SDK: the IOC may hang at exit after the connection was reset
+  while requests were outstanding (#236).
+- open62541: some structures cannot be read from servers
+  with a large number of custom data types,
+  as not all of the types are found (#237).
+  This was seen with more than 200 types on a Siemens S7-1500.
+  Earlier releases are also affected.
+
 (notes-for-updating-0-12)=
 
 ### Notes for Updating
@@ -188,7 +198,9 @@ if any of their records depend on being processed for every update (see above).
 
 Thanks to all contributors,
 especially Karl Vestin (ESS) for the updated end-to-end test suite,
+Edmund Blomley (KIT) for the open62541 install scripts,
 Dirk Zimoch,
+Freddie Akeroyd for improving the documentation on creating certificates,
 and Han Lee for reporting the use after free at IOC exit (#230).
 As always: Please report any unexpected findings in the
 [issue tracker](https://github.com/epics-modules/opcua/issues).
